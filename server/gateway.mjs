@@ -1,5 +1,5 @@
 import { normalizeImageBackground } from '../shared/image-background.mjs';
-import { IMAGE_MODEL_OPTIONS } from '../shared/image-models.mjs';
+import { IMAGE_MODEL_OPTIONS, normalizeImageModelId } from '../shared/image-models.mjs';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { resolveImageRequestGeometry } from './image-request-geometry.mjs';
@@ -168,6 +168,7 @@ export function sniffMime(bytes) {
 }
 
 export function createGateway(baseUrl, model, demo = false, options = {}) {
+  model = normalizeImageModelId(model);
   const base = new URL(baseUrl);
   if (!['https:', 'http:'].includes(base.protocol)) throw new Error('Invalid gateway URL');
   if (base.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(base.hostname)) {
@@ -198,6 +199,9 @@ export function createGateway(baseUrl, model, demo = false, options = {}) {
         signal: AbortSignal.timeout(timeout)
       });
     } catch {
+      if (method === 'POST' && path === '/api/v1/payment/orders') {
+        throw new GatewayError('支付订单创建结果暂未确认，请先刷新订单检查，勿重复创建。', 502, true, 'payment_order_uncertain');
+      }
       throw new GatewayError('连接中转失败，请稍后重试。', 502, method === 'POST' && path.includes('/images/'));
     }
     let json;
@@ -232,6 +236,27 @@ export function createGateway(baseUrl, model, demo = false, options = {}) {
     refresh: (token) => request('/api/v1/auth/refresh', { method: 'POST', body: { refresh_token: token } }),
     profile: (token, context) => demo ? demoUser() : request('/api/v1/auth/me', { token, context }),
     groups: (token, context) => demo ? [{ id: 2, name: '图片创作', platform: 'openai', allow_image_generation: true, rate_multiplier: 1 }] : request('/api/v1/groups/available', { token, context }),
+    paymentCheckoutInfo: (token, context) => request('/api/v1/payment/checkout-info', { token, context }),
+    paymentQuote: (token, body, context) => request('/api/v1/payment/quote', { method: 'POST', token, context, body }),
+    async createPaymentOrder(token, body, context) {
+      try { return await request('/api/v1/payment/orders', { method: 'POST', token, context, body }); }
+      catch (error) {
+        if (error?.status >= 500) throw new GatewayError('支付订单创建结果暂未确认，请先刷新订单检查，勿重复创建。', 502, true, 'payment_order_uncertain');
+        throw error;
+      }
+    },
+    paymentOrders: (token, page = 1, pageSize = 10, context) => {
+      const safePage = Math.max(1, Math.min(10_000, Math.floor(Number(page) || 1)));
+      const safeSize = Math.max(1, Math.min(50, Math.floor(Number(pageSize) || 10)));
+      return request('/api/v1/payment/orders/my?page=' + safePage + '&page_size=' + safeSize, { token, context });
+    },
+    paymentOrder: (token, id, context) => request('/api/v1/payment/orders/' + Number(id), { token, context }),
+    verifyPaymentOrder: (token, outTradeNo, context) => request('/api/v1/payment/orders/verify', {
+      method: 'POST', token, context, body: { out_trade_no: outTradeNo }
+    }),
+    apiKeysUsage: (token, apiKeyIds, context) => request('/api/v1/admin/dashboard/api-keys-usage', {
+      method: 'POST', token, context, body: { api_key_ids: apiKeyIds }
+    }),
     createKey: (token, groupId, context) => demo ? { id: 1, key: 'demo-key-for-local-preview' } : request('/api/v1/keys', { method: 'POST', token, context, body: { name: options.keyName || 'Ritel.SI Visora在线生图', group_id: groupId, ...(options.keyExpiresInDays ? { expires_in_days: options.keyExpiresInDays } : {}) } }),
     getKey: (token, id, context) => demo ? { id, user_id: 900001, key: 'demo-key-for-local-preview', status: 'active', group_id: 2 } : request(`/api/v1/keys/${Number(id)}`, { token, context }),
     deleteKey: (token, id, context) => request(`/api/v1/keys/${Number(id)}`, { method: 'DELETE', token, context }),
@@ -270,7 +295,8 @@ export function createGateway(baseUrl, model, demo = false, options = {}) {
       // Tools are never passed to the model or executed by this application.
       return typeof answer?.content === 'string' ? answer.content : '';
     },
-    async generate(key, { prompt, size, count, references, aspectRatio = 'auto', model: requestModel = model, pixelSize, background = 'auto' }) {
+    async generate(key, { prompt, size, count, references, aspectRatio = 'auto', model: selectedModel = model, pixelSize, background = 'auto' }) {
+      const requestModel = normalizeImageModelId(selectedModel);
       background = normalizeImageBackground(background);
       const { requestSize } = resolveImageRequestGeometry({ size, aspectRatio, pixelSize, references });
       if (demo) {

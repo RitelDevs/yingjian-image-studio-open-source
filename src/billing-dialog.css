@@ -1,0 +1,80 @@
+.balance-trigger { cursor: pointer; font: inherit; }
+.balance-trigger:hover:not(:disabled) { border-color: #8dbbe0; background: #ffffff80; }
+.balance-trigger:disabled { cursor: not-allowed; opacity: .7; }
+.billing-dialog { width: min(560px, calc(100vw - 24px)); max-width: 560px; max-height: min(760px, calc(100dvh - 24px)); padding: 0; overflow: hidden; border: 1px solid #ffffffd9; border-radius: 24px; background: #f4f8fbf2; color: var(--ink); box-shadow: 0 28px 90px #172d473d; backdrop-filter: blur(26px) saturate(145%); }
+.billing-dialog::backdrop { background: #20344973; backdrop-filter: blur(8px); }
+.billing-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 24px 18px; border-bottom: 1px solid #d5e1e9; }
+.billing-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.billing-icon { display: grid; flex: 0 0 42px; width: 42px; height: 42px; place-items: center; border: 1px solid #ffffff; border-radius: 14px; background: #e5f1fa; color: var(--blue-strong); }
+.billing-heading h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.4; }
+.billing-heading p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.billing-heading strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.billing-close { display: grid; flex: 0 0 40px; width: 40px; height: 40px; place-items: center; border: 1px solid #d7e3ec; border-radius: 50%; background: #ffffff80; color: var(--ink); }
+.billing-close:hover { background: #fff; }
+.billing-tabs { display: flex; gap: 4px; padding: 5px; margin: 16px 20px 0; border: 1px solid #dbe6ed; border-radius: 12px; background: #e6eef4; }
+.billing-tabs button { flex: 1; min-height: 38px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: #526b80; font-size: 13px; }
+.billing-tabs button[aria-selected="true"] { background: #f8fbfd; color: var(--ink); box-shadow: 0 1px 3px #344e6514; }
+.billing-content { max-height: min(610px, calc(100dvh - 160px)); overflow: auto; overscroll-behavior: contain; padding: 20px 24px 24px; scrollbar-width: thin; scrollbar-color: #71869a40 transparent; }
+.billing-error { padding: 11px 13px; margin: 0 0 16px; border: 1px solid #e6b9a9; border-radius: 10px; background: #fff3ee; color: #873e30; font-size: 13px; line-height: 1.6; }
+.billing-form { display: flex; flex-direction: column; gap: 12px; }
+.billing-field-label { color: var(--ink); font-size: 13px; font-weight: 600; }
+.billing-amount-row { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 0 14px; border: 1px solid #c8d9e5; border-radius: 12px; background: #ffffffc9; color: #57728a; }
+.billing-amount-row:focus-within { border-color: #73a9d5; box-shadow: 0 0 0 3px #81b8e52b; }
+.billing-amount-row span { flex: none; white-space: nowrap; font-size: 13px; }
+.billing-amount-row input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 20px; font-variant-numeric: tabular-nums; }
+.billing-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
+.billing-suggestions button { min-width: 68px; min-height: 36px; padding: 7px 14px; border: 1px solid #d0dfe9; border-radius: 9px; background: #ffffff70; color: #3c5b75; font-size: 12px; font-variant-numeric: tabular-nums; }
+.billing-suggestions button[aria-pressed="true"] { border-color: #77abd7; background: #e0effa; color: #1e5e9b; }
+.billing-limits { min-height: 16px; margin: -5px 0 4px; color: var(--muted); font-size: 11px; }
+.billing-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.billing-method { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 48px; padding: 8px 10px; border: 1px solid #d5e2eb; border-radius: 10px; background: #ffffff63; color: var(--ink); cursor: pointer; font-size: 12px; }
+.billing-method:has(input:checked) { border-color: #78add9; background: #e8f3fc; }
+.billing-method input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.billing-method input:focus-visible + .billing-method-mark { outline: 2px solid #397dbb; outline-offset: 2px; }
+.billing-method-mark { display: grid; flex: 0 0 16px; width: 16px; height: 16px; place-items: center; border: 1px solid #8ba1b2; border-radius: 50%; background: #fff; }
+.billing-method input:checked + .billing-method-mark { border: 5px solid #2871b4; }
+.billing-method small { margin-left: auto; color: var(--muted); font-size: 10px; }
+.billing-submit-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; }
+.billing-submit-row > span { color: var(--muted); font-size: 11px; }
+.billing-primary, .billing-secondary, .billing-payment-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 9px 16px; border: 1px solid #c9dce9; border-radius: 10px; color: #244b6c; font-size: 12px; font-weight: 600; text-decoration: none; }
+.billing-primary { border-color: #2a6fb0; background: #2a6fb0; color: #fff; }
+.billing-primary:hover:not(:disabled) { background: #215f99; }
+.billing-primary:disabled { cursor: not-allowed; opacity: .55; }
+.billing-state { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 150px; margin: 0; color: var(--muted); font-size: 13px; text-align: center; }
+.billing-order-view { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.billing-order-summary { display: flex; align-items: center; justify-content: space-between; align-self: stretch; gap: 12px; color: var(--muted); font-size: 13px; }
+.billing-order-summary strong { margin-left: 6px; color: var(--ink); font-size: 17px; font-variant-numeric: tabular-nums; }
+.billing-status { display: inline-flex; align-items: center; gap: 5px; color: #57748a; font-size: 11px; white-space: nowrap; }
+.billing-status.is-paid, .billing-status.is-completed { color: #2f795e; }
+.billing-status.is-failed, .billing-status.is-expired, .billing-status.is-cancelled { color: #a45241; }
+.billing-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px; border: 1px solid #d8e5ed; border-radius: 14px; background: #fff; }
+.billing-qr img { display: block; width: min(220px, 62vw); height: auto; aspect-ratio: 1; image-rendering: pixelated; }
+.billing-qr span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+.billing-payment-link { align-self: stretch; border-color: #2a6fb0; background: #2a6fb0; color: #fff; }
+.billing-payment-link:hover { background: #215f99; }
+.billing-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; text-align: center; }
+.billing-order-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.billing-secondary { background: #ffffff80; }
+.billing-secondary:hover:not(:disabled) { background: #fff; }
+.billing-orders { display: flex; flex-direction: column; }
+.billing-order-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 62px; padding: 10px 2px; border: 0; border-bottom: 1px solid #d9e4eb; background: transparent; color: var(--ink); text-align: left; }
+.billing-order-row:hover { background: #ffffff52; }
+.billing-order-row > span:first-child { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.billing-order-row strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.billing-order-row small { color: var(--muted); font-size: 10px; }
+@media (max-width: 480px) {
+  .billing-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 18px; }
+  .billing-header { padding: 16px 16px 14px; }
+  .billing-tabs { margin-inline: 12px; }
+  .billing-content { max-height: calc(100dvh - 150px); padding: 16px; }
+  .billing-methods { grid-template-columns: 1fr; }
+  .billing-submit-row { align-items: flex-start; flex-direction: column; }
+  .billing-primary { align-self: stretch; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .billing-dialog { background: #f4f8fb; backdrop-filter: none; }
+  .billing-dialog::backdrop { background: #203449bd; backdrop-filter: none; }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .billing-dialog { background: #f4f8fb; }
+}

@@ -1,10 +1,10 @@
 import PromptDisclosure from './PromptDisclosure.jsx';
-import { DEFAULT_IMAGE_MODEL, imageModelLabel } from '../shared/image-models.mjs';
+import { DEFAULT_IMAGE_MODEL, imageModelLabel, normalizeImageModelId } from '../shared/image-models.mjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, Check, Clock3, Copy, ImagePlus, Layers3,
   LoaderCircle, LogOut, Menu, Paperclip, Plus, RefreshCw,
-  Send, Sparkles, Trash2, Wallet, X, Eye, EyeOff, ArrowUpRight, ImageUp, SlidersHorizontal, Library
+  Send, Sparkles, Trash2, Wallet, X, Eye, EyeOff, ArrowUpRight, ImageUp, SlidersHorizontal, Library, BarChart3
 } from 'lucide-react';
 import Inspiration from './Inspiration.jsx';
 import Showcase from './Showcase.jsx';
@@ -14,6 +14,7 @@ import ThreadDeleteButton from './ThreadDeleteButton.jsx';
 import ThreadRenameButton from './ThreadRenameButton.jsx';
 import { useConversations } from './useConversations.js';
 import { useReferenceDrop } from './useReferenceDrop.js';
+import { pasteReferenceImages } from './reference-files.js';
 import { usePageTransition } from './usePageTransition.js';
 import { useSelectionSurface } from './useSelectionSurface.js';
 import ImageGeometry from './ImageGeometry.jsx';
@@ -29,6 +30,8 @@ import { SIZE_OPTIONS, imageSettingsForRetry, draftPixelSize, draftAspectRatio, 
 import { STYLE_CATALOG } from '../shared/style-catalog.mjs';
 import { getStyleExample } from '../shared/style-examples.mjs';
 import ImageEditor from './editor-ui/ImageEditor.jsx';
+import BillingDialog from './BillingDialog.jsx';
+import AdminDashboard from './AdminDashboard.jsx';
 import { call, configureStudio, sub2apiClient, apiForAccount, StudioApiContext, loginPath, accountPath } from './studio-api.js';
 import { installStudioSessionReactivation } from './session-reactivation.mjs';
 
@@ -147,7 +150,7 @@ function Login({ onLogin, demo, integration, embedded = false }) {
             </button>
           </form>
           {demo && <button className="demo-button" type="button" onClick={preview} disabled={busy}>进入本地预览</button>}
-          <div className="login-help"><a className="login-register-link" href={REGISTER_URL} target="_blank" rel="noopener noreferrer">注册账户<ArrowUpRight size={16} aria-hidden="true" /></a></div>
+          <div className="login-help"><span className="login-register-label">还没有账号？</span><a className="login-register-link" href={REGISTER_URL} target="_blank" rel="noopener noreferrer">前往开放注册<ArrowUpRight size={16} aria-hidden="true" /></a></div>
         </div>
       </section>
       <aside className="login-preview" aria-hidden="true">
@@ -168,9 +171,9 @@ function AccountAvatar({ user, accountOrigin }) {
   return url && failed !== url ? <img src={url} alt="" width="32" height="32" referrerPolicy="no-referrer" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }} onError={() => setFailed(url)} /> : fallback;
 }
 
-function Sidebar({ threads, activeId, choose, create, remove, rename, user, onLogout, open, setOpen, busy, onOpenMarket, marketOpen, onOpenEditor, editorOpen, accountOrigin, libraryOpen, onOpenLibrary }) {
+function Sidebar({ threads, activeId, choose, create, remove, rename, user, onLogout, open, setOpen, busy, onOpenMarket, marketOpen, onOpenEditor, editorOpen, accountOrigin, libraryOpen, onOpenLibrary, adminOpen, onOpenAdmin }) {
   const [search, setSearch] = useState('');
-  const selectedIndex = editorOpen ? 2 : libraryOpen ? 3 : marketOpen ? 1 : 0;
+  const selectedIndex = adminOpen ? 4 : editorOpen ? 2 : libraryOpen ? 3 : marketOpen ? 1 : 0;
   const visibleThreads = threads.filter(item => item.title.toLowerCase().includes(search.toLowerCase()));
   const toolSurface = useSelectionSurface(selectedIndex, '', '.sidebar-action[aria-current="page"]');
   const threadSurface = useSelectionSurface(activeId, JSON.stringify(visibleThreads.map(item => item.id)), '.thread-row.selected');
@@ -185,6 +188,7 @@ function Sidebar({ threads, activeId, choose, create, remove, rename, user, onLo
         <button className="sidebar-action style-market-nav" onClick={event => { toolSurface.selectFrom(event, 1); onOpenMarket(); setOpen(false); }} aria-current={selectedIndex === 1 ? 'page' : undefined}><Layers3 size={18} /><span>风格市场</span></button>
         <button className="sidebar-action ed-nav-entry" aria-current={selectedIndex === 2 ? 'page' : undefined} onClick={event => { toolSurface.selectFrom(event, 2); onOpenEditor(); setOpen(false); }}><SlidersHorizontal size={18} /><span>图片编辑台</span></button>
         {onOpenLibrary && <button className="sidebar-action reference-library-nav" aria-current={selectedIndex === 3 ? 'page' : undefined} onClick={event => { toolSurface.selectFrom(event, 3); onOpenLibrary(); setOpen(false); }}><Library size={18}/><span>参考图库</span></button>}
+        {onOpenAdmin && <button className="sidebar-action admin-nav-entry" aria-current={selectedIndex === 4 ? 'page' : undefined} onClick={event => { toolSurface.selectFrom(event, 4); onOpenAdmin(); setOpen(false); }}><BarChart3 size={18} /><span>管理后台</span></button>}
       </nav>
       <div className="sidebar-section-head"><span className="sidebar-section-tag">我的创作</span><span aria-label={`共 ${threads.length} 个创作`}>{threads.length}</span></div>
       {threads.length > 5 && <input className="thread-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索创作" aria-label="搜索创作" />}
@@ -238,12 +242,16 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   const call = api.call;
   const sessionBlocked = Boolean(accountOrigin && sessionPhase !== 'ready');
   const [logoutBusy, setLogoutBusy] = useState(false);
+  const billingEnabled = !initial.demo && !initial.integration;
+  const [billingOpen, setBillingOpen] = useState(() => billingEnabled && location.hash === '#billing');
+  const [isAdmin, setIsAdmin] = useState(initial.isAdmin === true);
   const [user, setUser] = useState(initial.user);
   const [groups, setGroups] = useState(initial.groups);
   const chatModels = useMemo(() => initial.chatModels?.length ? initial.chatModels : [initial.chatModel || 'gpt-6-luna'], [initial.chatModels, initial.chatModel]);
   const imageOptions = useMemo(() => initial.imageModels?.length ? initial.imageModels : [{ id: initial.model || DEFAULT_IMAGE_MODEL, label: imageModelLabel(initial.model || DEFAULT_IMAGE_MODEL) }], [initial.imageModels, initial.model]);
   const imageModels = useMemo(() => imageOptions.map(item => item.id), [imageOptions]);
-  const conversations = useConversations({ call, userId: user.id, defaultGroupId: initial.groups[0]?.id ?? null, defaultChatModel: initial.chatModel || 'gpt-6-luna', chatModels, defaultImageModel: initial.model || DEFAULT_IMAGE_MODEL, imageModels, fileToDataUrl });
+  const defaultImageModel = imageModels.includes('gpt-image-2.6-sunburst') ? 'gpt-image-2.6-sunburst' : initial.model || DEFAULT_IMAGE_MODEL;
+  const conversations = useConversations({ call, userId: user.id, defaultGroupId: initial.groups[0]?.id ?? null, defaultChatModel: initial.chatModel || 'gpt-6-luna', chatModels, defaultImageModel, imageModels, fileToDataUrl });
   const { threads, activeId, messages, draft, sending, creating, notice, loading, loadError,
     choose, create, remove, rename, attachEditorReference, submit, prepareStylePlan, selectStyle, retryStyleCancellation, styleCancellationPending, confirmPlan, confirming, editDraft, setNotice, addFiles, removeRef, replaceRefs, reloadThread } = conversations;
   const { prompt, refs, size, count, groupId } = draft;
@@ -260,7 +268,16 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   const editorTrigger = useRef(null);
   const [marketOpen, setMarketOpen] = useState(() => location.hash === '#styles');
   const [libraryOpen, setLibraryOpen] = useState(() => initial.features?.referenceLibrary && location.hash === '#references');
-  const modeSurface = useSelectionSurface(direct ? 'direct' : 'chat', !editorOpen && !marketOpen && !libraryOpen, 'button[aria-pressed="true"]');
+  const [adminSelected, setAdminOpen] = useState(() => isAdmin && location.hash === '#admin');
+  const adminOpen = isAdmin && adminSelected;
+  useEffect(() => { setIsAdmin(initial.isAdmin === true); }, [initial.isAdmin]);
+  useEffect(() => {
+    if (!isAdmin && location.hash === '#admin') {
+      setAdminOpen(false);
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  }, [isAdmin]);
+  const modeSurface = useSelectionSurface(direct ? 'direct' : 'chat', !editorOpen && !marketOpen && !libraryOpen && !adminOpen, 'button[aria-pressed="true"]');
   const [librarySelections, setLibrarySelections] = useState({});
   const librarySelectionKey = activeId || 'new';
   const librarySelection = librarySelections[librarySelectionKey] || [];
@@ -273,12 +290,14 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   const marketTrigger = useRef(null);
   const marketDropRef = useRef(null);
   const marketSubjectRef = useRef(null);
-  const navigate = usePageTransition(editorOpen ? 'editor' : marketOpen ? 'market' : libraryOpen ? 'library' : 'create');
+  const navigate = usePageTransition(adminOpen ? 'admin' : editorOpen ? 'editor' : marketOpen ? 'market' : libraryOpen ? 'library' : 'create');
   useEffect(() => {
     const update = () => {
-      const editor = location.hash === '#editor', market = location.hash === '#styles', library = initial.features?.referenceLibrary && location.hash === '#references';
-      navigate(editor ? 'editor' : market ? 'market' : library ? 'library' : 'create', () => {
+      setBillingOpen(billingEnabled && location.hash === '#billing');
+      const admin = isAdmin && location.hash === '#admin', editor = !admin && location.hash === '#editor', market = !admin && location.hash === '#styles', library = !admin && initial.features?.referenceLibrary && location.hash === '#references';
+      navigate(admin ? 'admin' : editor ? 'editor' : market ? 'market' : library ? 'library' : 'create', () => {
         marketSession.current++;
+        setAdminOpen(Boolean(admin));
         setEditorOpen(editor);
         if (editor) setEditorVisited(true);
         setMarketOpen(market);
@@ -288,11 +307,19 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
     };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
-  }, [navigate]);
+  }, [isAdmin, initial.features?.referenceLibrary, navigate, billingEnabled]);
+  function openAdmin() {
+    navigate('admin', () => {
+      marketSession.current++;
+      setAdminOpen(true); setEditorOpen(false); setMarketOpen(false); setLibraryOpen(false); setSidebarOpen(false);
+      if (location.hash !== '#admin') history.pushState(null, '', location.pathname + location.search + '#admin');
+    });
+  }
   function openEditor(image) {
     editorTrigger.current = document.activeElement;
     navigate('editor', () => {
       if (image) setEditorSource({ ...image, threadId: image.threadId || activeId, requestId: crypto.randomUUID() });
+      setAdminOpen(false);
       setEditorVisited(true); setEditorOpen(true); setMarketOpen(false); setLibraryOpen(false); setDetailImage(null); setSidebarOpen(false);
       if (location.hash !== '#editor') history.pushState(null, '', '#editor');
     });
@@ -301,14 +328,14 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
     const target = await attachEditorReference(file, options);
     if (!target || !options.isCurrent()) return;
     navigate('create', () => {
-      choose(target); setEditorOpen(false); setMarketOpen(false);
+      choose(target); setEditorOpen(false); setMarketOpen(false); setAdminOpen(false);
       history.replaceState(null, '', location.pathname + location.search);
     });
     requestAnimationFrame(() => textInput.current?.focus({ preventScroll: true }));
   }
   function closeEditor() {
     navigate('create', () => {
-      setEditorOpen(false);
+      setEditorOpen(false); setAdminOpen(false);
       history.replaceState(null, '', location.pathname + location.search);
       requestAnimationFrame(() => editorTrigger.current?.isConnected && editorTrigger.current.focus({ preventScroll: true }));
     });
@@ -317,6 +344,7 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
     marketTrigger.current = document.activeElement;
     navigate('market', () => {
       marketSession.current++;
+      setAdminOpen(false);
       setMarketOpen(true);
       setEditorOpen(false);
       setLibraryOpen(false);
@@ -326,10 +354,11 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   function backToCreation(restoreFocus = true) {
     navigate('create', () => {
       marketSession.current++;
+      setAdminOpen(false);
       setMarketOpen(false);
       setEditorOpen(false);
       setLibraryOpen(false);
-      if (['#styles','#references','#editor'].includes(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+      if (['#styles','#references','#editor','#admin'].includes(location.hash)) history.replaceState(null, '', location.pathname + location.search);
       if (restoreFocus) requestAnimationFrame(() => {
         if (marketTrigger.current?.isConnected && marketTrigger.current.getClientRects().length) marketTrigger.current.focus({ preventScroll: true });
         else textInput.current?.focus({ preventScroll: true });
@@ -343,7 +372,7 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   function openLibrary() {
     libraryThread.current = activeThread.current;
     navigate('library', () => {
-      setMarketOpen(false); setEditorOpen(false); setLibraryOpen(true); setSidebarOpen(false);
+      setAdminOpen(false); setMarketOpen(false); setEditorOpen(false); setLibraryOpen(true); setSidebarOpen(false);
       if (location.hash !== '#references') history.pushState(null, '', location.pathname + location.search + '#references');
     });
   }
@@ -419,7 +448,7 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
     const timer = setInterval(() => { void call('/api/me').then(data => {
       if (!active) return;
       if (data.user.id !== initial.user.id) { onLogout(); return; }
-      setUser(data.user); setGroups(data.groups);
+      setUser(data.user); setGroups(data.groups); setIsAdmin(data.isAdmin === true);
     }).catch(error => { if (active && !accountOrigin && error.status === 401) onLogout(); }); }, 60_000);
     return () => { active = false; clearInterval(timer); };
   }, [call, accountOrigin, sessionBlocked, initial.user.id, onLogout]);
@@ -431,9 +460,10 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   }
   function retry(item) {
     const wasDirect = item.context?.generationMode === 'direct';
+    const retryModel = normalizeImageModelId(item.model);
     if (wasDirect) selectStyle(STYLE_CATALOG.find(style => style.id === item.context?.style?.id && style.version === item.context.style.version) || null);
     replaceRefs(item.referenceIds.map((id) => ({ mediaId: id, objectUrl: `/api/media/${id}`, name: '参考图' })), wasDirect ? (item.context.styleSubject ?? item.context.userPrompt ?? item.prompt) : item.prompt);
-    editDraft({ ...imageSettingsForRetry(item), background: item.context?.background || 'auto', ...(wasDirect ? { generationMode:'direct', styleTitle: item.context.styleTitle || '' } : {}), ...(imageModels.includes(item.model) ? { imageModel: item.model } : {}), useContext: item.context?.enabled === true, contextParentId: item.context?.parentId ?? null });
+    editDraft({ ...imageSettingsForRetry(item), background: item.context?.background || 'auto', ...(wasDirect ? { generationMode:'direct', styleTitle: item.context.styleTitle || '' } : {}), ...(imageModels.includes(retryModel) ? { imageModel: retryModel } : {}), useContext: item.context?.enabled === true, contextParentId: item.context?.parentId ?? null });
     textInput.current?.focus();
   }
   async function logout() {
@@ -446,16 +476,21 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
     } catch (error) { setNotice(error.message || '退出结果尚未确认，请重新检查登录状态。'); }
     finally { setLogoutBusy(false); }
   }
+  const refreshBillingBalance = useCallback(async () => {
+    const data = await call('/api/me');
+    if (data.user?.id === user.id) { setUser(data.user); setIsAdmin(data.isAdmin === true); }
+  }, [call, user.id]);
   async function copy(value) { await navigator.clipboard.writeText(value).then(() => setNotice('已复制提示词')).catch(() => setNotice('复制失败')); }
-  return <StudioApiContext.Provider value={api}><div className={`workspace${editorOpen ? ' ed-is-open' : ''}`} inert={sessionBlocked ? true : undefined}>
-    <Sidebar threads={threads} activeId={activeId} choose={chooseThread} create={createThread} remove={remove} rename={rename} user={user} onLogout={logout} open={sidebarOpen} setOpen={setSidebarOpen} busy={creating || logoutBusy || sessionBlocked} accountOrigin={accountOrigin} onOpenMarket={openMarket} marketOpen={marketOpen} libraryOpen={libraryOpen} onOpenLibrary={initial.features?.referenceLibrary ? openLibrary : undefined} onOpenEditor={() => openEditor()} editorOpen={editorOpen} />
+  return <StudioApiContext.Provider value={api}><div className={`workspace${editorOpen ? ' ed-is-open' : ''}${adminOpen ? ' admin-is-open' : ''}`} inert={sessionBlocked ? true : undefined}>
+    <Sidebar threads={threads} activeId={activeId} choose={chooseThread} create={createThread} remove={remove} rename={rename} user={user} onLogout={logout} open={sidebarOpen} setOpen={setSidebarOpen} busy={creating || logoutBusy || sessionBlocked} accountOrigin={accountOrigin} onOpenMarket={openMarket} marketOpen={marketOpen} libraryOpen={libraryOpen} onOpenLibrary={initial.features?.referenceLibrary ? openLibrary : undefined} onOpenEditor={() => openEditor()} editorOpen={editorOpen} adminOpen={adminOpen} onOpenAdmin={isAdmin ? openAdmin : undefined} />
     <div className="workspace-main">
       <a className="skip-link" href="#main-content">跳转到创作对话</a>
-      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-toggle" title="打开创作列表" aria-label="打开创作列表" onClick={() => setSidebarOpen(true)}><Menu size={21} /></button><div className="breadcrumb"><span>创作空间</span><span className="breadcrumb-slash">/</span><strong>{editorOpen ? '图片编辑台' : libraryOpen ? '参考图库' : marketOpen ? '风格市场' : threads.find((item) => item.id === activeId)?.title || '新的创作'}</strong></div></div><div className="topbar-right"><button className="ed-open-top" onClick={() => openEditor()}><SlidersHorizontal size={16} /><span>图片编辑台</span></button><span className="model-chip"><span className="model-dot" /> {imageModelLabel(draft.imageModel)}</span><span className="balance"><Wallet size={16} /> 余额 <strong>{Number(user.balance || 0).toFixed(2)}</strong></span></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-toggle" title="打开创作列表" aria-label="打开创作列表" onClick={() => setSidebarOpen(true)}><Menu size={21} /></button><div className="breadcrumb"><span>创作空间</span><span className="breadcrumb-slash">/</span><strong>{adminOpen ? '管理后台' : editorOpen ? '图片编辑台' : libraryOpen ? '参考图库' : marketOpen ? '风格市场' : threads.find((item) => item.id === activeId)?.title || '新的创作'}</strong></div></div><div className="topbar-right"><button className="ed-open-top" onClick={() => openEditor()}><SlidersHorizontal size={16} /><span>图片编辑台</span></button><span className="model-chip"><span className="model-dot" /> {imageModelLabel(draft.imageModel)}</span><button type="button" className="balance balance-trigger" title={initial.demo || initial.integration ? '预览账户不支持充值' : '查看余额与充值'} aria-haspopup="dialog" onClick={() => setBillingOpen(true)} disabled={Boolean(initial.demo || initial.integration)}><Wallet size={16} /> 余额 <strong>{Number(user.balance || 0).toFixed(2)}</strong></button></div></header>
       {initial.demo && <div className="demo-strip">本地预览 · 图片和余额为示例，不调用中转</div>}
       {initial.integration && <div className="demo-strip integration-strip">管理员真实联调 · 按中转价格扣费 · 本轮最多 {initial.integration.maxJobs} 个单图请求</div>}
-      <div className={`workspace-stage${editorOpen ? ' is-editor' : marketOpen ? ' is-market' : libraryOpen ? ' is-library' : isEmpty ? ' is-empty' : ''}`}>
+      <div className={`workspace-stage${adminOpen ? ' is-admin' : editorOpen ? ' is-editor' : marketOpen ? ' is-market' : libraryOpen ? ' is-library' : isEmpty ? ' is-empty' : ''}`}>
     {editorVisited && <ImageEditor key={user.id} user={user} groups={groups} defaultGroupId={groupId} demo={initial.demo} active={editorOpen} source={editorSource} onBack={closeEditor} onReturnReference={returnEditorReference} />}
+    {adminOpen ? <AdminDashboard call={call} onForbidden={setIsAdmin} /> : <>
       {!editorOpen && (libraryOpen ? <ReferenceLibrary key={librarySelectionKey} onBack={() => backToCreation(false)} onImport={importLibraryFiles} existingCount={refs.length} blocked={sending || sessionBlocked} selection={librarySelection} onSelectionChange={changeLibrarySelection} /> : marketOpen ? <StyleMarket optimizationAvailable={initial.features?.styleOptimization === true} demo={initial.demo} onChooseStyle={chooseMarketStyle} draft={draft} groups={groups} prepareStylePlan={prepareMarketPlan} onBack={backToCreation} onPrepared={() => {}} addFiles={addFiles} removeRef={removeRef} notice={notice} onClearNotice={() => setNotice('')} referenceDropRef={marketDropRef} subjectInputRef={marketSubjectRef} dropState={drop.state} blocked={sending || messages.some(turn => turn.kind === 'chat' && ['queued', 'running'].includes(turn.status))} /> : <>
       <main className="conversation" id="main-content" aria-label="创作对话" aria-busy={loading}>
         <div className="conversation-inner">
@@ -481,7 +516,12 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
             </button>
             <button type="button" className="composer-style-remove" aria-label={`取消风格：${chosenStyle.name}`} title="取消内置风格，保留文字和参考图" onClick={removeComposerStyle}><X size={13} /></button>
           </span>}
-          <textarea ref={textInput} aria-label="画面描述" autoComplete="off" value={prompt} onChange={(event) => updatePrompt(event.target.value)} placeholder={chosenStyle ? chosenStyle.inputMode === 'reference' ? '上传参考图即可，也可以补充想保留的细节…' : chosenStyle.subjectPlaceholder : refs.length ? '聊聊这张图，你希望怎么调整？' : '描述想法，或聊聊你还没确定的细节…'} rows={2} maxLength={chosenStyle ? 1200 : 4000} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submitComposer(); } }} />
+          <textarea ref={textInput} aria-label="画面描述" autoComplete="off" value={prompt}
+            onChange={event => updatePrompt(event.target.value)}
+            onPaste={event => pasteReferenceImages(event, addFiles)}
+            placeholder={chosenStyle ? chosenStyle.inputMode === 'reference' ? '上传参考图即可，也可以补充想保留的细节…' : chosenStyle.subjectPlaceholder : refs.length ? '聊聊这张图，你希望怎么调整？' : '描述想法，或聊聊你还没确定的细节…'}
+            rows={2} maxLength={chosenStyle ? 1200 : 4000}
+            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submitComposer(); } }} />
           </div>
           {chosenStyle && <p className="composer-style-hint">{chosenStyle.inputMode === 'reference' ? '上传参考图，发送后查看方案；点 × 取消风格。' : '只写想画的内容即可；点 × 取消内置风格。'}</p>}
           {chosenStyle && prompt.trim().length > 1200 && <p className="composer-style-error" role="status">已有文字已保留。使用风格时最多 1200 字，可缩短内容或移除标签。</p>}
@@ -491,10 +531,15 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
         <div className="composer-bottom"><span className="composer-hint">Enter 发送 · Shift + Enter 换行</span><span>{direct ? '直出不调用对话模型 · 点击生成即提交生图' : '对话与生图均按中转计费 · 生图需确认'}</span></div>
       </section>
       </>)}
+    </>}
       </div>
     </div>
 
     {detailImage && <ImageViewer image={detailImage} onClose={() => setDetailImage(null)} onEdit={image => { setDetailImage(null); openEditor(image); }} />}
+    {billingOpen && billingEnabled && !sessionBlocked && <BillingDialog call={call} balance={Number(user.balance || 0)} onClose={() => {
+      setBillingOpen(false);
+      if (location.hash === '#billing') history.replaceState(null, '', location.pathname + location.search);
+    }} onBalanceRefresh={refreshBillingBalance} />}
   </div></StudioApiContext.Provider>;
 }
 

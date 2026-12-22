@@ -1,11 +1,12 @@
 import { createImageModelSelection } from './image-models.mjs';
-import { DEFAULT_IMAGE_MODEL } from '../shared/image-models.mjs';
+import { DEFAULT_IMAGE_MODEL, normalizeImageModelId } from '../shared/image-models.mjs';
 import { createChatModelSelection } from './chat-models.mjs';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createBilling } from './billing.mjs';
 import { createStore } from './store.mjs';
 import { createGateway, GatewayError, sniffMime } from './gateway.mjs';
 import { createQueue } from './queue.mjs';
@@ -107,6 +108,7 @@ function buildApplication(options, sub2apiAccount) {
     if (!origin) throw new GatewayError('当前网站域名未配置。', 403);
     return origin;
   }
+  const billing = createBilling({ store, gateway, requestPublicOrigin, parseJson, send, disabled: demo || integration });
   const sso = sub2apiAccount ? { sourcesFor: () => [], handle: async () => false } : createSSO({ enabled: !demo && !integration && (options.ssoEnabled ?? process.env.SSO_ENABLED === '1'), publicOrigin, publicOrigins, requestPublicOrigin, store, gateway, sources: options.ssoSources ?? (process.env.SSO_SOURCES ? JSON.parse(process.env.SSO_SOURCES) : undefined) });
   const authorizeSession = sub2apiAccount ? (hash, userId) => sub2apiAccount.authorizeSession(store, hash, userId) : undefined;
   const ensureKey = createKeyProvider(store, gateway, { authorizeSession });
@@ -187,6 +189,56 @@ function buildApplication(options, sub2apiAccount) {
       return send(res, 200, { user: auth.user }, { 'set-cookie': cookie(token) });
     }
     const session = await authenticated(req);
+    if (path === '/api/account/billing' || path.startsWith('/api/account/billing/')) return billing(req, res, path, session);
+    if (path === '/api/admin/usage' && req.method === 'GET') {
+      if (demo || integration) throw new GatewayError('当前环境不支持管理后台。', 403);
+      const user = await gateway.profile(session.accessToken, session.context);
+      if (!user || user.id !== session.user_id || user.status !== 'active' || user.role !== 'admin') {
+        throw new GatewayError('当前账号没有管理后台权限。', 403, false, 'admin_required');
+      }
+      store.updateSession(session, { user });
+      const query = new URL(req.url, 'http://studio.invalid').searchParams;
+      const requestedDays = Number(query.get('days') || 30);
+      if (![7, 30, 90].includes(requestedDays)) throw new GatewayError('统计周期无效。', 400);
+      const local = store.usageStats(requestedDays);
+      const keyLinks = store.connectedApiKeys();
+      const byAccount = new Map();
+      let actualCostAvailable = false;
+      try {
+        if (keyLinks.length && typeof gateway.apiKeysUsage === 'function') {
+          const ids = [...new Set(keyLinks.map(item => item.keyId))];
+          const costByKey = new Map();
+          for (let offset = 0; offset < ids.length; offset += 100) {
+            const response = await gateway.apiKeysUsage(session.accessToken, ids.slice(offset, offset + 100), session.context);
+            const records = response?.stats ?? response?.items ?? response?.data?.stats ?? response ?? {};
+            for (const link of keyLinks.filter(item => ids.slice(offset, offset + 100).includes(item.keyId))) {
+              const value = Array.isArray(records)
+                ? records.find(item => Number(item?.api_key_id ?? item?.key_id ?? item?.id) === link.keyId)
+                : records?.[String(link.keyId)];
+              if (!value || costByKey.has(link.keyId) || value.today_actual_cost == null || value.total_actual_cost == null) continue;
+              const today = Number(value.today_actual_cost);
+              const total = Number(value.total_actual_cost);
+              if (![today, total].every(n => Number.isFinite(n) && n >= 0)) continue;
+              const row = byAccount.get(link.userId) || { userId: link.userId, todayActualCost: 0, totalActualCost: 0 };
+              row.todayActualCost += today;
+              row.totalActualCost += total;
+              byAccount.set(link.userId, row);
+              costByKey.set(link.keyId, true);
+            }
+          }
+          actualCostAvailable = costByKey.size === ids.length;
+        }
+      } catch {
+        actualCostAvailable = false;
+        byAccount.clear();
+      }
+      const actualCosts = [...byAccount.values()];
+      const costTotals = actualCostAvailable ? {
+        todayActualCost: actualCosts.reduce((sum, row) => sum + row.todayActualCost, 0),
+        totalActualCost: actualCosts.reduce((sum, row) => sum + row.totalActualCost, 0)
+      } : null;
+      return send(res, 200, { local, upstream: { available: actualCostAvailable, ...costTotals, accounts: actualCosts } });
+    }
     if (path === '/api/key-connection' && ['GET', 'POST'].includes(req.method)) {
       const input = req.method === 'GET' ? { groupId: Number(new URL(req.url, 'http://studio.invalid').searchParams.get('groupId')) } : await parseJson(req, 4096);
       if (!Number.isSafeInteger(input?.groupId) || input.groupId < 1) throw new GatewayError('请选择可用的生图分组。', 400);
@@ -218,7 +270,7 @@ function buildApplication(options, sub2apiAccount) {
       checkTestAccount(user);
       store.updateSession(session, { user });
       const groups = groupList(await gateway.groups(session.accessToken, session.context));
-      return send(res, 200, { user: { id: user.id, username: user.username, email: user.email, balance: user.balance }, groups, model: gateway.model, imageModels, chatModel, chatModels, demo, integration, features: { styleOptimization: true, ...(referenceLibrary ? { referenceLibrary:true } : {}) }, ...(sub2apiAccount ? { accountMode: 'sub2api', accountOrigin: sub2apiAccount.issuer, accountSecurityURL: sub2apiAccount.issuer + '/account/#security' } : {}) });
+      return send(res, 200, { user: { id: user.id, username: user.username, email: user.email, balance: user.balance }, isAdmin: !demo && !integration && user.status === 'active' && user.role === 'admin', groups, model: gateway.model, imageModels, chatModel, chatModels, demo, integration, features: { styleOptimization: true, ...(referenceLibrary ? { referenceLibrary:true } : {}) }, ...(sub2apiAccount ? { accountMode: 'sub2api', accountOrigin: sub2apiAccount.issuer, accountSecurityURL: sub2apiAccount.issuer + '/account/#security' } : {}) });
     }
     if (path === '/api/threads' && req.method === 'GET') return send(res, 200, { threads: store.threads(session.user_id) });
     if (path === '/api/threads' && req.method === 'POST') return send(res, 201, { thread: store.createThread(session.user_id) });
@@ -339,8 +391,13 @@ function buildApplication(options, sub2apiAccount) {
         });
         return store.getMessage(record.id, session.user_id);
       });
-      if (optimizationSnapshot) queue.enqueue({ id: job.id, threadId: thread.id, sessionHash: session.id_hash,
-        referenceIds: job.referenceIds, prompt: job.prompt, ...settings });
+      if (optimizationSnapshot) {
+        store.recordUsageEvent({ eventType: 'optimization_request', sourceId: job.id, userId: session.user_id,
+          model: selectedChatModel, groupId, status: 'queued', createdAt: job.createdAt });
+        try { queue.enqueue({ id: job.id, threadId: thread.id, sessionHash: session.id_hash,
+          referenceIds: job.referenceIds, prompt: job.prompt, ...settings }); }
+        catch (error) { store.updateMessage(job.id, 'failed', '专业优化请求未能进入队列。'); throw error; }
+      }
       return send(res, optimizationSnapshot ? 202 : 201, { job: store.getMessage(job.id, session.user_id), duplicate: false });
     }
     const confirmation = /^\/api\/plans\/([a-f0-9-]{36})\/confirm$/.exec(path);
@@ -371,7 +428,7 @@ function buildApplication(options, sub2apiAccount) {
       if (Object.hasOwn(input, 'background') && input.background !== background) throw new GatewayError('方案的背景设置已锁定，请重新整理方案后再切换。', 409, false, 'background_locked');
       const selectedImageModel = imageSelection.stored(plan.proposal.settings.imageModel);
       try { resolveImageGeometry(size, aspectRatio, pixelSize); } catch(error) { throw new GatewayError(error.message,400); }
-      if (Object.hasOwn(input, 'imageModel') && input.imageModel !== selectedImageModel) throw new GatewayError('方案的生图模型已锁定，请重新整理方案后再切换。', 409, false, 'image_model_locked');
+      if (Object.hasOwn(input, 'imageModel') && normalizeImageModelId(input.imageModel) !== selectedImageModel) throw new GatewayError('方案的生图模型已锁定，请重新整理方案后再切换。', 409, false, 'image_model_locked');
       if (!groups.some(item => item.id === groupId)) throw new GatewayError('当前账号不能使用该方案的生图分组，请重新选择分组并整理方案。', 403);
       const images = plan.proposal.referenceIds.map(mediaId => store.media(mediaId, session.user_id));
       if (images.some(item => !item)) throw new GatewayError('方案中的参考图已过期，请重新上传后整理方案。', 400);
@@ -385,7 +442,10 @@ function buildApplication(options, sub2apiAccount) {
         store.setReferences(record.id, references); store.markConfirmed(id, record.id, prompt);
         return store.getMessage(record.id, session.user_id);
       });
-      queue.enqueue({ id: job.id, threadId: plan.threadId, sessionHash: session.id_hash, referenceIds: job.referenceIds, prompt, size, count, groupId, aspectRatio });
+      store.recordUsageEvent({ eventType: 'image_request', sourceId: job.id, userId: session.user_id,
+        model: selectedImageModel, groupId, quantity: count, status: 'queued', createdAt: job.createdAt });
+      try { queue.enqueue({ id: job.id, threadId: plan.threadId, sessionHash: session.id_hash, referenceIds: job.referenceIds, prompt, size, count, groupId, aspectRatio }); }
+      catch (error) { store.updateMessage(job.id, 'failed', '生图请求未能进入队列。'); throw error; }
       return send(res, 202, { job: store.getMessage(job.id, session.user_id), plan: store.getMessage(id, session.user_id), duplicate: false });
     }
     if ((path === '/api/jobs' || path === '/api/chat') && req.method === 'POST') {
@@ -461,6 +521,9 @@ function buildApplication(options, sub2apiAccount) {
       try {
         const referenceIds = parsed.map((item) => store.addMedia(session.user_id, message.id, 'input', item.mime, item.bytes));
         store.setReferences(message.id, referenceIds);
+        store.recordUsageEvent({ eventType: chat ? 'chat_request' : 'image_request', sourceId: message.id,
+          userId: session.user_id, model: chat ? selectedChatModel : selectedImageModel, groupId,
+          quantity: chat ? 1 : count, status: 'queued', createdAt: message.createdAt });
         queue.enqueue({ id: message.id, threadId: thread.id, sessionHash: session.id_hash, referenceIds, prompt, size, count, groupId, aspectRatio: geometry.aspectRatio });
       } catch (error) {
         store.updateMessage(message.id, 'failed', '保存参考图失败，请重试。');

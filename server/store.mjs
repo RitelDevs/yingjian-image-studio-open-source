@@ -71,6 +71,15 @@ export function createStore(directory) {
       filename TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS media_message_idx ON media(message_id);
+    CREATE TABLE IF NOT EXISTS site_usage_events (
+      id TEXT PRIMARY KEY, event_type TEXT NOT NULL, source_id TEXT NOT NULL,
+      user_id INTEGER NOT NULL, model TEXT NOT NULL DEFAULT '', group_id INTEGER,
+      quantity INTEGER NOT NULL DEFAULT 1, amount_cents INTEGER, credited_cents INTEGER,
+      currency TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL, UNIQUE(event_type, source_id)
+    );
+    CREATE INDEX IF NOT EXISTS site_usage_created_idx ON site_usage_events(created_at DESC);
+    CREATE INDEX IF NOT EXISTS site_usage_user_idx ON site_usage_events(user_id, created_at DESC);
   `);
   if (!db.prepare('PRAGMA table_info(sub2api_account_sessions)').all().some(column => column.name === 'context_json')) {
     db.exec('ALTER TABLE sub2api_account_sessions ADD COLUMN context_json TEXT');
@@ -87,6 +96,7 @@ export function createStore(directory) {
     proposal_json: 'TEXT', plan_state: "TEXT NOT NULL DEFAULT ''", confirmed_job_id: 'TEXT'
   })) if (!messageColumns.has(name)) db.exec(`ALTER TABLE messages ADD COLUMN ${name} ${declaration}`);
   db.prepare("UPDATE messages SET status='unknown', error='服务重启，结果待核对。请联系管理员微信 panrui12。' WHERE status='running' OR status='queued'").run();
+  db.prepare("UPDATE site_usage_events SET status='unknown',updated_at=? WHERE event_type<>'balance_topup' AND status IN ('queued','running')").run(Date.now());
 
   function encrypt(value) {
     if (!value) return null;
@@ -166,6 +176,7 @@ export function createStore(directory) {
     db.prepare('DELETE FROM messages WHERE expires_at<=?').run(now);
     db.prepare('DELETE FROM threads WHERE NOT EXISTS (SELECT 1 FROM messages WHERE thread_id=threads.id) AND created_at<=?').run(now - WEEK_MS);
     db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(now);
+    db.prepare('DELETE FROM site_usage_events WHERE created_at<?').run(now - 180 * 24 * 60 * 60_000);
     const known = new Set(db.prepare('SELECT filename FROM media').all().map((row) => row.filename));
     for (const filename of readdirSync(mediaRoot)) {
       if (!known.has(filename)) rmSync(join(mediaRoot, filename), { force: true });
@@ -225,6 +236,60 @@ export function createStore(directory) {
     getKey(userId, groupId) {
       const row = db.prepare('SELECT * FROM api_keys WHERE user_id=? AND group_id=?').get(userId, groupId);
       return row && { key: decrypt(row.encrypted_key), keyId: row.key_id };
+    },
+    connectedApiKeys() {
+      return db.prepare('SELECT user_id AS userId,group_id AS groupId,key_id AS keyId FROM api_keys WHERE key_id IS NOT NULL ORDER BY user_id,group_id')
+        .all().filter(row => Number.isSafeInteger(row.keyId) && row.keyId > 0);
+    },
+    recordUsageEvent(input) {
+      const allowedTypes = new Set(['image_request', 'chat_request', 'optimization_request', 'editor_request', 'balance_topup']);
+      if (!allowedTypes.has(input?.eventType) || !Number.isSafeInteger(input.userId) || input.userId < 1 ||
+          typeof input.sourceId !== 'string' || !input.sourceId || input.sourceId.length > 128) return false;
+      const now = Date.now();
+      const createdAt = Number.isSafeInteger(input.createdAt) && input.createdAt > 0 ? input.createdAt : now;
+      db.prepare(`INSERT INTO site_usage_events
+        (id,event_type,source_id,user_id,model,group_id,quantity,amount_cents,credited_cents,currency,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(event_type,source_id) DO UPDATE SET
+          status=excluded.status,amount_cents=excluded.amount_cents,credited_cents=excluded.credited_cents,
+          currency=excluded.currency,updated_at=excluded.updated_at`)
+        .run(randomUUID(), input.eventType, input.sourceId, input.userId,
+          typeof input.model === 'string' ? input.model.slice(0, 100) : '',
+          Number.isSafeInteger(input.groupId) && input.groupId > 0 ? input.groupId : null,
+          Number.isSafeInteger(input.quantity) ? Math.max(1, Math.min(100, input.quantity)) : 1,
+          Number.isSafeInteger(input.amountCents) && input.amountCents >= 0 ? input.amountCents : null,
+          Number.isSafeInteger(input.creditedCents) && input.creditedCents >= 0 ? input.creditedCents : null,
+          typeof input.currency === 'string' ? input.currency.slice(0, 12) : '',
+          typeof input.status === 'string' ? input.status.slice(0, 32) : 'accepted', createdAt, now);
+      return true;
+    },
+    refreshTopup(userId, id, { status, amountCents, creditedCents, currency }) {
+      // Reading the upstream history must never import another product's orders.
+      db.prepare(`UPDATE site_usage_events SET status=?,amount_cents=COALESCE(?,amount_cents),
+        credited_cents=COALESCE(?,credited_cents),currency=COALESCE(NULLIF(?,''),currency),updated_at=?
+        WHERE event_type='balance_topup' AND source_id=? AND user_id=?
+        AND NOT (status='COMPLETED' AND ? IN ('PENDING','PAID','RECHARGING'))`)
+        .run(status, amountCents, creditedCents, currency, Date.now(), String(id), userId, status);
+    },
+    usageStats(days = 30, now = Date.now()) {
+      const dayMs = 86400000;
+      const start = (Math.floor(now / dayMs) - Math.max(1, Math.min(90, Math.floor(Number(days) || 30))) + 1) * dayMs;
+      const types = db.prepare(`SELECT event_type AS eventType,COUNT(*) AS requests,
+        SUM(CASE WHEN event_type='image_request' THEN quantity ELSE 0 END) AS images
+        FROM site_usage_events WHERE created_at>=? GROUP BY event_type ORDER BY event_type`).all(start);
+      const byDay = db.prepare(`SELECT date(created_at/1000,'unixepoch') AS day,event_type AS eventType,
+        COUNT(*) AS requests,SUM(CASE WHEN event_type='image_request' THEN quantity ELSE 0 END) AS images
+        FROM site_usage_events WHERE created_at>=? GROUP BY day,event_type ORDER BY day`).all(start);
+      const byModel = db.prepare(`SELECT model,event_type AS eventType,COUNT(*) AS requests,
+        SUM(CASE WHEN event_type='image_request' THEN quantity ELSE 0 END) AS images
+        FROM site_usage_events WHERE created_at>=? AND model<>'' GROUP BY model,event_type ORDER BY requests DESC,model LIMIT 40`).all(start);
+      const topups = db.prepare(`SELECT currency,status,COUNT(*) AS orders,
+        SUM(COALESCE(amount_cents,0)) AS paidCents,SUM(COALESCE(credited_cents,0)) AS creditedCents
+        FROM site_usage_events WHERE event_type='balance_topup' AND created_at>=? GROUP BY currency,status ORDER BY currency,status`).all(start);
+      const recent = db.prepare(`SELECT event_type AS eventType,user_id AS userId,model,group_id AS groupId,
+        quantity,amount_cents AS amountCents,credited_cents AS creditedCents,currency,status,created_at AS createdAt
+        FROM site_usage_events WHERE created_at>=? ORDER BY created_at DESC LIMIT 100`).all(start);
+      return { days: Math.max(1, Math.min(90, Math.floor(Number(days) || 30))), from: start, to: now, types, byDay, byModel, topups, recent };
     },
     keyCreationPending(userId, groupId) { return Boolean(db.prepare('SELECT 1 FROM key_creation_pending WHERE user_id=? AND group_id=?').get(userId, groupId)); },
     beginKeyCreation(userId, groupId) { db.prepare('INSERT INTO key_creation_pending VALUES (?,?,?)').run(userId, groupId, Date.now()); },
@@ -302,6 +367,7 @@ export function createStore(directory) {
       const newer = db.prepare("SELECT 1 FROM messages WHERE thread_id=? AND user_id=? AND rowid>? AND kind='chat' LIMIT 1").get(current.thread_id, current.user_id, current.sequence);
       db.prepare("UPDATE messages SET status='done',assistant_text=?,proposal_json=?,plan_state=?,updated_at=? WHERE id=?")
         .run(assistantText, proposal ? JSON.stringify(proposal) : null, proposal ? (newer ? 'superseded' : 'ready') : '', Date.now(), id);
+      db.prepare("UPDATE site_usage_events SET status='done',updated_at=? WHERE event_type IN ('chat_request','optimization_request') AND source_id=?").run(Date.now(), id);
     },
     markConfirmed(id, jobId, prompt) {
       db.prepare("UPDATE messages SET plan_state='confirmed',confirmed_job_id=?,proposal_json=json_set(proposal_json,'$.prompt',?),updated_at=? WHERE id=?").run(jobId, prompt, Date.now(), id);
@@ -322,7 +388,10 @@ export function createStore(directory) {
       return result(db.prepare('SELECT * FROM messages WHERE id=?').get(id));
     },
     setReferences(id, ids) { db.prepare('UPDATE messages SET reference_ids=?,updated_at=? WHERE id=?').run(JSON.stringify(ids), Date.now(), id); },
-    updateMessage(id, status, error = null) { db.prepare('UPDATE messages SET status=?,error=?,updated_at=? WHERE id=?').run(status, error, Date.now(), id); },
+    updateMessage(id, status, error = null) {
+      db.prepare('UPDATE messages SET status=?,error=?,updated_at=? WHERE id=?').run(status, error, Date.now(), id);
+      db.prepare("UPDATE site_usage_events SET status=?,updated_at=? WHERE event_type IN ('chat_request','optimization_request','image_request') AND source_id=?").run(status, Date.now(), id);
+    },
     pendingCount(userId) { return db.prepare("SELECT count(*) AS n FROM messages WHERE user_id=? AND status IN ('queued','running')").get(userId).n; },
     deleteThread(id, userId) {
       if (!db.prepare('SELECT id FROM threads WHERE id=? AND user_id=?').get(id, userId)) return false;

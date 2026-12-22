@@ -10,6 +10,7 @@ import StyleOptimization from './StyleOptimization.jsx';
 import './style-market.css';
 import StyleMarketFilters from './StyleMarketFilters.jsx';
 import StyleArtworkExtra, { hasExtraArtwork } from './StyleArtworkExtra.jsx';
+import { pasteReferenceImages } from './reference-files.js';
 
 // Original vector studies explain the visual direction; they are not generated samples.
 function StyleArtwork({ style, className = '', full = false }) {
@@ -193,6 +194,9 @@ export default function StyleMarket({ demo = false, optimizationAvailable = fals
   }
   function changeSettings(values) { setSettingsByStyle(previous => ({ ...previous, [selected.id]: { ...settings, ...values } })); setError(''); }
   function closeDetails() { setSelectedId(null); setError(''); }
+  function pasteReference(event) {
+    if (!busy) pasteReferenceImages(event, addFiles);
+  }
   async function prepare(event) {
     event.preventDefault();
     if (submitLock.current || blocked) return;
@@ -238,12 +242,14 @@ export default function StyleMarket({ demo = false, optimizationAvailable = fals
             <div className="style-switch"><OptionPicker label="当前风格" value={selected.id} options={STYLE_CATALOG.map(style => ({ value: style.id, label: style.name }))} onChange={chooseStyle} /><span>切换时保留已填内容</span></div>
             {!referenceOnly && <>
             <div className="style-field-heading"><label htmlFor="style-subject">画面主体 <span>必填</span></label><button type="button" className="style-example" onClick={() => { setSubject(selected.example.subject); if (selected.supportsTitle) setTitle(selected.example.title || ''); setError(''); setAnnouncement('已填入示例内容，你可以继续修改。'); }}>填入示例内容 <ArrowUpRight size={13} /></button></div>
-            <textarea id="style-subject" ref={subjectInputRef} className="style-subject" placeholder={selected.subjectPlaceholder} value={subject} onChange={event => { setSubject(event.target.value); setError(''); }} maxLength={1200} rows={3} aria-required="true" aria-describedby="style-subject-help" aria-invalid={subject.trim().length > 1200} />
+            <textarea id="style-subject" ref={subjectInputRef} className="style-subject" placeholder={selected.subjectPlaceholder} value={subject}
+              onChange={event => { setSubject(event.target.value); setError(''); }} onPaste={pasteReference}
+              maxLength={1200} rows={3} aria-required="true" aria-describedby="style-subject-help" aria-invalid={subject.trim().length > 1200} />
             <div id="style-subject-help" className={`style-field-help${subject.trim().length > 1200 ? ' is-invalid' : ''}`}><span>描述主体、场景和需要保留的细节</span><span>{subject.length}/1200</span></div>
             </>}
             {referenceOnly && <p className="style-reference-instructions">选一张需要处理的图片。之前填写的文字草稿会保留，本次不使用；后台会按这套配方准备方案。</p>}
             {selected.supportsTitle ? <div className="style-title-field"><label htmlFor="style-title">画面标题 <span>选填</span></label><input id="style-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={80} placeholder={selected.example.title || '留空则不添加文字'} aria-describedby="style-title-help" /><p id="style-title-help" className="style-field-help">留空则不添加总标题 · 最多 80 字</p></div> : title && <p className="style-preserved-title">已保留标题“{title}”的草稿。本次不会使用该总标题，正文中的明确标签或对白按配方处理。</p>}
-            <div className="style-upload" ref={busy ? null : referenceDropRef} data-file-drop={dropState}>
+            <div className="style-upload" ref={busy ? null : referenceDropRef} data-file-drop={dropState} onPaste={pasteReference}>
               <div className="style-field-heading"><label>参考图片 <span>{referenceOnly ? '必填' : '选填'}</span></label><span className="style-reference-count">{draft.refs.length}/4</span></div>
               <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden aria-label="风格参考图片文件" onChange={event => { addFiles(event.target.files || []); event.target.value = ''; }} />
               {draft.refs.length > 0 && <div className="style-reference-list">{draft.refs.map((item, index) => <div key={item.objectUrl || item.mediaId}><img src={item.objectUrl || `/api/media/${item.mediaId}`} alt={item.name || `参考图 ${index + 1}`} /><button type="button" aria-label={`移除风格参考图 ${index + 1}`} onClick={() => removeRef(index)}><X size={14} /></button></div>)}</div>}

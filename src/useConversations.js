@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { draftAspectRatio, draftPixelSize, resolveImageGeometry } from '../shared/image-geometry.mjs';
+import { DEFAULT_IMAGE_MODEL, normalizeImageModelId } from '../shared/image-models.mjs';
 import { selectReferenceFiles } from './reference-files.js';
 import { STYLE_CATALOG } from '../shared/style-catalog.mjs';
 
@@ -7,7 +8,7 @@ const emptyKey = 'new';
 const pending = item => ['queued', 'running'].includes(item.status);
 const settled = item => !pending(item);
 
-export function useConversations({ call, userId, defaultGroupId, defaultChatModel = 'gpt-6-luna', chatModels = [defaultChatModel], defaultImageModel = 'gpt-image-2.5-sunburst', imageModels = [defaultImageModel], fileToDataUrl }) {
+export function useConversations({ call, userId, defaultGroupId, defaultChatModel = 'gpt-6-luna', chatModels = [defaultChatModel], defaultImageModel = DEFAULT_IMAGE_MODEL, imageModels = [defaultImageModel], fileToDataUrl }) {
   const storageKey = `studio-active-thread:${userId}`;
   const revocationKey = `studio-style-revocations:${userId}`;
   const pendingStyleRevocations = useRef(null);
@@ -21,7 +22,8 @@ export function useConversations({ call, userId, defaultGroupId, defaultChatMode
       const saved = JSON.parse(sessionStorage.getItem(`${storageKey}:style:${id || emptyKey}`) || '{}');
       const selected = saved.selectedStyle;
       if (selected && (!STYLE_CATALOG.some(style => style.id === selected.id && style.version === selected.version) || !/^[a-f0-9-]{36}$/i.test(selected.selectionId))) return { selectedStyle: null, styleTouched: true, useContext: false };
-      return { background: ['auto','transparent','opaque'].includes(saved.background) ? saved.background : 'auto', generationMode: saved.generationMode === 'direct' ? 'direct' : 'chat', size: ['1K','2K','4K','A2','A3','A4','custom'].includes(saved.size) ? saved.size : '2K', pixelWidth: typeof saved.pixelWidth === 'string' ? saved.pixelWidth : '1536', pixelHeight: typeof saved.pixelHeight === 'string' ? saved.pixelHeight : '1024', aspectRatio: typeof saved.aspectRatio === 'string' ? saved.aspectRatio : 'auto', ratioWidth: typeof saved.ratioWidth === 'string' ? saved.ratioWidth : '16', ratioHeight: typeof saved.ratioHeight === 'string' ? saved.ratioHeight : '9', imageModel: imageModels.includes(saved.imageModel) ? saved.imageModel : defaultImageModel, chatModel: chatModels.includes(saved.chatModel) ? saved.chatModel : defaultChatModel, selectedStyle: selected || null, styleTouched: saved.styleTouched === true, styleTitle: typeof saved.styleTitle === 'string' ? saved.styleTitle : '', styleOptimization: saved.styleOptimization === 'template' ? 'template' : 'professional', ...(saved.useContext === false ? { useContext: false } : {}) };
+      const savedImageModel = normalizeImageModelId(saved.imageModel);
+      return { background: ['auto','transparent','opaque'].includes(saved.background) ? saved.background : 'auto', generationMode: saved.generationMode === 'direct' ? 'direct' : 'chat', size: ['1K','2K','4K','A2','A3','A4','custom'].includes(saved.size) ? saved.size : '2K', pixelWidth: typeof saved.pixelWidth === 'string' ? saved.pixelWidth : '1536', pixelHeight: typeof saved.pixelHeight === 'string' ? saved.pixelHeight : '1024', aspectRatio: typeof saved.aspectRatio === 'string' ? saved.aspectRatio : 'auto', ratioWidth: typeof saved.ratioWidth === 'string' ? saved.ratioWidth : '16', ratioHeight: typeof saved.ratioHeight === 'string' ? saved.ratioHeight : '9', imageModel: imageModels.includes(savedImageModel) ? savedImageModel : defaultImageModel, chatModel: chatModels.includes(saved.chatModel) ? saved.chatModel : defaultChatModel, selectedStyle: selected || null, styleTouched: saved.styleTouched === true, styleTitle: typeof saved.styleTitle === 'string' ? saved.styleTitle : '', styleOptimization: saved.styleOptimization === 'template' ? 'template' : 'professional', ...(saved.useContext === false ? { useContext: false } : {}) };
     } catch { return {}; }
   }
   const [activeId, setActiveId] = useState(() => {

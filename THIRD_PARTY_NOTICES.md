@@ -27,7 +27,7 @@ License snapshots are included next to the reference text in `docs/style-sources
 
 ## Runtime and build dependencies
 
-React / React DOM (MIT), Lucide (ISC), Vite (MIT), esbuild (MIT), and Playwright (Apache-2.0) are installed according to the exact versions recorded in `package-lock.json`. Their package licenses remain with the installed dependencies. `npm run release:package` copies dependency license notices into the deployment package.
+React / React DOM (MIT), qrcode and dijkstrajs (MIT), Lucide (ISC), Vite (MIT), esbuild (MIT), and Playwright (Apache-2.0) are installed according to the exact versions recorded in `package-lock.json`. Their package licenses remain with the installed dependencies. `npm run release:package` copies dependency license notices into the deployment package.
 
 ## Demonstration artwork
 

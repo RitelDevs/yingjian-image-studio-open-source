@@ -26,7 +26,7 @@ function safeCopy(from,to){
  else{mkdirSync(dirname(to),{recursive:true});writeFileSync(to,readFileSync(from));}
 }
 const dependencyLicenses=join(root,'docs','dependency-licenses');mkdirSync(dependencyLicenses,{recursive:true});
-for(const name of ['react','react-dom','lucide-react','vite','esbuild','playwright','pngjs']){
+for(const name of ['react','react-dom','lucide-react','vite','esbuild','playwright','pngjs','qrcode','dijkstrajs']){
  const directory=join(root,'node_modules',name);
  if(!existsSync(directory))throw new Error(`Install dependencies first: missing ${name}`);
  const license=readdirSync(directory).find(name=>/^license(?:\.|$)/i.test(name));

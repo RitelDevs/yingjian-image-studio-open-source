@@ -40,15 +40,20 @@ export function createEditorStore(store) {
       db.prepare("INSERT INTO editor_requests (id,user_id,client_request_id,document_id,base_revision,group_id,model,prompt,input_hash,state_json,preview_data_url,status,created_at,updated_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'queued',?,?,?)")
         .run(id, userId, input.clientRequestId, input.documentId, input.baseRevision, input.groupId, model,
           input.message, input.inputHash, JSON.stringify(input.state), input.previewDataUrl, now, now, now + WEEK_MS);
+      store.recordUsageEvent({ eventType: 'editor_request', sourceId: id, userId, model, groupId: input.groupId, status: 'queued', createdAt: now });
       return byId(userId, id);
     },
     markRunning(userId, id) {
-      return db.prepare("UPDATE editor_requests SET status='running',updated_at=? WHERE id=? AND user_id=? AND status='queued'")
+      const started = db.prepare("UPDATE editor_requests SET status='running',updated_at=? WHERE id=? AND user_id=? AND status='queued'")
         .run(Date.now(), id, userId).changes === 1;
+      if (started) db.prepare("UPDATE site_usage_events SET status='running',updated_at=? WHERE event_type='editor_request' AND source_id=? AND user_id=?").run(Date.now(), id, userId);
+      return started;
     },
     finish(userId, id, { status, reply = '', operations = [], error = null, reason = null }) {
       db.prepare("UPDATE editor_requests SET status=?,reply=?,operations_json=?,error=?,reason=?,preview_data_url=NULL,updated_at=? WHERE id=? AND user_id=? AND status='running'")
         .run(status, reply, JSON.stringify(operations), error, reason, Date.now(), id, userId);
+      db.prepare("UPDATE site_usage_events SET status=?,updated_at=? WHERE event_type='editor_request' AND source_id=? AND user_id=?")
+        .run(status, Date.now(), id, userId);
     },
     history(userId, documentId, beforeId) {
       return db.prepare("SELECT prompt,reply,operations_json FROM editor_requests WHERE user_id=? AND document_id=? AND status='done' AND expires_at>? AND rowid<(SELECT rowid FROM editor_requests WHERE id=? AND user_id=?) ORDER BY rowid DESC LIMIT 12")

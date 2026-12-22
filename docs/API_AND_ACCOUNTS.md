@@ -1,10 +1,12 @@
-# API 与账号接入（1.5）
+# API 与账号接入（1.6.5）
 
 ## 接入边界
 
 前端只访问本站 `/api/*`。服务端 `server/gateway.mjs` 负责连接 Sub2API；`GATEWAY_BASE_URL` 必须是可信上游的根地址。不要把管理密钥、用户 access/refresh token 或统一收费密钥写入浏览器。
 
-用户使用 Sub2API 现有账号；本站没有独立注册和充值流程，也不维护另一套用户池。登录后从上游读取账户状态、余额和可用分组，按用户本人和分组获取/建立 API Key。新增上游用户无需另建本站账号。价格、余额扣除和充值都由上游负责。
+用户使用账号中心的 Sub2API 账号；本站不另建用户池。注册入口指向账号中心开放注册页并附带邀请参数，密码、人机验证和账号安全由账号中心处理。登录后从上游读取账户状态、余额和可用分组，按用户本人和分组获取/建立 API Key。
+
+登录后的余额充值可在本站选择金额和支付方式、创建订单、查看二维码或跳转支付渠道，并轮询/核验订单状态。支付动作仍由支付渠道完成；订单金额、充值倍率、到账余额和最终状态均以 Sub2API 返回为准，本站不代收款，也不能凭客户端返回或单独的“已付款”状态认定到账。
 
 ### 配置入口
 
@@ -36,6 +38,11 @@
 | `groups` | GET `/api/v1/groups/available` | 可用计费分组 |
 | `createKey/getKey/deleteKey` | `/api/v1/keys`、`/api/v1/keys/:id` | 当前用户的分组 Key |
 | `logout` | POST `/api/v1/auth/logout` | 退出上游会话 |
+| `paymentCheckoutInfo` | GET `/api/v1/payment/checkout-info` | 当前账号可用支付方式与金额限制 |
+| `createPaymentOrder` | POST `/api/v1/payment/orders` | 创建余额充值订单 |
+| `paymentOrders/paymentOrder` | GET `/api/v1/payment/orders/my`、`/api/v1/payment/orders/:id` | 查询当前账号订单 |
+| `verifyPaymentOrder` | POST `/api/v1/payment/orders/verify` | 请求上游核验订单 |
+| `apiKeysUsage` | POST `/api/v1/admin/dashboard/api-keys-usage` | 管理员读取关联 API Key 的实际成本统计 |
 | `converse` | POST `/v1/chat/completions` | 方案对话、编辑建议、风格优化 |
 | 图片生成/编辑 | POST `/v1/images/generations`、`/v1/images/edits` | 无参考图/有参考图 |
 
@@ -64,6 +71,11 @@
 | POST `/api/style-plans` | 创建风格方案（模板/专业优化） |
 | POST `/api/editor/chat` | 编辑建议任务；详见下方协议 |
 | GET `/api/editor/chat/:requestId` | 编辑建议结果及应用条件 |
+| GET `/api/account/billing` | 当前账号充值方式、倍率及限额 |
+| GET、POST `/api/account/billing/orders` | 读取订单；校验限额后创建余额充值订单 |
+| GET `/api/account/billing/orders/:id` | 读取当前账号自己的订单 |
+| POST `/api/account/billing/orders/verify` | 按订单号请求上游核验，并重新读取状态 |
+| GET `/api/admin/usage` | 管理员用量、充值及关联 API Key 成本统计；`days` 仅接受 7、30 或 90 |
 
 确认方案使用 POST `/api/plans/:id/confirm`；撤销风格使用 POST `/api/style-selections/:id/revoke`。完整校验逻辑以 `server/index.mjs` 为准。前端在方案确认时使用现有确认路由，不用文字“确认”绕过后台状态检查。
 
@@ -106,7 +118,7 @@ Turnstile 配置仍取自 Sub2API；本站转交单次验证证明，并区分�
 
 ## 对话模型选择
 
-`CHAT_MODEL` 设置默认值；`CHAT_MODELS` 可用逗号配置站点对话模型白名单。默认提供 `gpt-6-luna` 和 `gpt-6.1-sol`，默认模型始终保留。它是站点允许提交的模型列表，实际可用性及价格由用户所选中转分组决定，不自动探测或发起收费请求。
+`CHAT_MODEL` 设置默认值；`CHAT_MODELS` 可用逗号配置站点对话模型白名单。默认提供 `gpt-6-luna`、`gpt-6.1-sol` 和 `gpt-6.2-sol`，默认模型始终保留。它是站点允许提交的模型列表，实际可用性及价格由用户所选中转分组决定，不自动探测或发起收费请求。
 
 `/api/config`、`/api/me` 返回 `chatModels`。`POST /api/chat` 和 `POST /api/style-plans` 可传 `chatModel`，缺省沿用默认值，非白名单值在创建任务和调用模型前拒绝。普通对话任务model与专业优化snapshot.model均固定保存本次选择，修改选择不改变已提交任务和待确认方案；生图仍使用IMAGE_MODEL。直接套用不调用对话模型。
 
@@ -115,11 +127,19 @@ Turnstile 配置仍取自 Sub2API；本站转交单次验证证明，并区分�
 
 ## 生图模型选择
 
-默认 `IMAGE_MODEL=gpt-image-2.5-sunburst`。`IMAGE_MODELS` 为逗号分隔的站点白名单，默认包含所配置默认模型和Flare/Sunburst。`/api/config`、`/api/me` 返回带id/label的imageModels。Flare的ID为gpt-image-2.5-flare（界面“Flare · 快速”），Sunburst为gpt-image-2.5-sunburst（“Sunburst · 牛逼”）。实际权限、供给和价格由所选中转分组决定。
+服务端 `IMAGE_MODEL` 的兼容默认仍为 `gpt-image-2.5`；`IMAGE_MODELS` 是逗号分隔的站点白名单，默认包含配置默认值及可选模型。`/api/config`、`/api/me` 返回带 `id/label` 的 `imageModels`。界面名称为 `Images 2.5`、`Flare 2.6 · 快速`、`Sunburst 2.6 · 强力`；只有 2.6 型号有 Flare/Sunburst 分支。新建创作在白名单含 Sunburst 时默认选 `gpt-image-2.6-sunburst`，已保存会话/草稿继续使用自己的选择。实际权限、供给和价格由所选中转分组决定。
 
 `/api/chat`、`/api/style-plans`、`/api/jobs`接受imageModel。对话本身仍用chatModel，生图模型保存在本轮上下文/待确认方案settings.imageModel中，确认后写入生图job.model；队列与网关以该记录发送JSON或multipart的model。确认请求不能替换已锁定的生图模型。旧版无imageModel的方案沿用原gpt-image-2.5，不静默切换为新模型；若上游不再支持则如实报错，不自动降级或重试。重新生成会带回原模型选择（仍可用时），需要重新确认。
 
-选择按用户/会话保存；新会话默认Sunburst，对话默认GPT-6-luna。编辑台为本地参数调整，不额外调用这两个生图模型。
+选择按用户/会话保存；新会话默认 Sunburst 2.6 强力，对话默认 GPT-6-luna。编辑台为本地参数调整，不额外调用这两个生图模型。
+
+## 充值与用量管理（1.6.5）
+
+本站充值界面只处理金额/支付方式选择、订单创建与状态查询。服务端从账号中心重新读取结算配置并校验全局/单笔/日限额；支付二维码只允许受控的图片数据或受支持的支付 URI/HTTPS 地址。订单状态来自上游。只有状态为 `COMPLETED` 才计入到账充值并刷新余额；`PAID` 或 `RECHARGING` 仍显示处理中。
+
+启用零售计价时，先通过 `POST /api/account/billing/quote` 获取实付金额、币种和到账额度，再用同一会话的一次性报价 ID 建单。报价凭证仅保存在服务端内存。付款完成后返回 `/#billing` 查看订单。订单列表展示本账号的余额订单，管理台只统计本站创建的订单，并在查单时同步状态。按 UTC 自然日统计本站用量，上游今日和累计成本独立计算。
+
+用量埋点不记录提示词、邮箱、IP 或账号凭证。站内事件从功能启用后开始累计，保留 180 天，不回填此前的历史请求。管理员入口依据账号中心的 `role=admin` 显示；`GET /api/admin/usage` 每次请求仍会向账号中心确认管理员身份。仪表盘成本读取 Visora 关联 API Key 的上游实际成本统计；如果这些 Key 也被其他渠道使用，成本数据可能包含站外请求。管理员仅查看汇总和内部账号 ID，不因此获得其他账号的会话、图片或订单明细。
 
 
 ## 1.5.5 创作模式与尺寸

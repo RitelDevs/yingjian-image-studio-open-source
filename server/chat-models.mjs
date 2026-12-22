@@ -2,7 +2,7 @@ import { GatewayError } from './gateway.mjs';
 
 // A deployment allowlist, not a claim that every upstream group serves every model.
 export function createChatModelSelection(defaultModel, configured) {
-  const values = configured ?? [defaultModel, 'gpt-6.1-sol'];
+  const values = configured ?? [defaultModel, 'gpt-6.1-sol', 'gpt-6.2-sol'];
   if (!Array.isArray(values) || !values.length || values.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/.test(id))) throw new Error('CHAT_MODELS must contain valid model IDs.');
   const models = [...new Set([defaultModel, ...values])];
   return { models, select(value) {

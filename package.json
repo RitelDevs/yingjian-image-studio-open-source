@@ -1,6 +1,6 @@
 {
   "name": "ritelt-image-studio",
-  "version": "1.6.3",
+  "version": "1.6.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,6 +20,7 @@
   "dependencies": {
     "lucide-react": "^0.561.0",
     "pngjs": "7.0.0",
+    "qrcode": "1.5.4",
     "react": "^19.2.1",
     "react-dom": "^19.2.1"
   },

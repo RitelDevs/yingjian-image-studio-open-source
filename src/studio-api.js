@@ -32,7 +32,7 @@ export function apiForAccount(id) {
 }
 
 export const currentReturnPath = () => location.pathname + location.search + location.hash;
-export const loginPath = (mode = 'login') => '/auth/login?' + new URLSearchParams({ returnPath: currentReturnPath(), ...(mode === 'register' ? { mode: 'register', aff: '885EB5776PEU' } : {}) });
+export const loginPath = (mode = 'login') => '/auth/login?' + new URLSearchParams({ returnPath: ['#account-entry', '#explore', '#showcase-works', '#showcase-workflow'].includes(location.hash) ? location.pathname + location.search : currentReturnPath(), ...(mode === 'register' ? { mode: 'register', aff: '885EB5776PEU' } : {}) });
 export function accountPath(origin, section) {
   const url = new URL('/account/', origin);
   url.searchParams.set('returnTo', location.origin + currentReturnPath());

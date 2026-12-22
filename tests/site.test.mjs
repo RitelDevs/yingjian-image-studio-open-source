@@ -13,8 +13,10 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 
 async function setup(overrides = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'studio-test-'));
-  const calls = { createKey: 0, generate: 0, login: 0, createdKeys: [], generatedKeys: [] };
+  const calls = { createKey: 0, generate: 0, login: 0, apiKeysUsage: 0, createPaymentOrder: 0, verifyPaymentOrder: 0, createdKeys: [], generatedKeys: [] };
   const keys = new Map();
+  const paymentOrders = new Map();
+  let nextPaymentOrderId = 5001;
   const gateway = {
     model: 'gpt-image-2.5',
     login: async (email) => {
@@ -36,6 +38,33 @@ async function setup(overrides = {}) {
       keys.set(row.id, row); return row;
     },
     getKey: async (token, id) => { const row = keys.get(id); assert.equal(row.user_id, Number(token.slice(6))); return row; },
+    apiKeysUsage: async (_token, ids) => {
+      calls.apiKeysUsage++;
+      return { stats: Object.fromEntries(ids.map(id => [String(id), { today_actual_cost: '0.03', total_actual_cost: '1.20' }])) };
+    },
+    paymentCheckoutInfo: async () => ({ global_min: '10.00', global_max: '500.00', balance_recharge_multiplier: 1.1,
+      methods: { wxpay: { display_name: '微信支付', currency: 'CNY', available: true, single_min: '10.00', single_max: '500.00', daily_remaining: '500.00' } } }),
+    createPaymentOrder: async (token, body) => {
+      calls.createPaymentOrder++;
+      const id = nextPaymentOrderId++;
+      const userId = Number(token.slice(6));
+      const order = { id, user_id: userId, order_type: 'balance', amount: body.amount, pay_amount: body.amount,
+        currency: 'CNY', payment_type: body.payment_type, out_trade_no: `trade-${id}`, status: 'PENDING',
+        created_at: new Date().toISOString(), qr_code: 'weixin://wxpay/bizpayurl?pr=fixture' };
+      paymentOrders.set(id, order);
+      return { order_id: id, amount: order.amount, pay_amount: order.pay_amount, currency: order.currency,
+        payment_type: order.payment_type, out_trade_no: order.out_trade_no, expires_at: '', qr_code: order.qr_code };
+    },
+    paymentOrders: async token => [...paymentOrders.values()].filter(order => order.user_id === Number(token.slice(6))),
+    paymentOrder: async (token, id) => {
+      const order = paymentOrders.get(id);
+      return order?.user_id === Number(token.slice(6)) ? { ...order } : null;
+    },
+    verifyPaymentOrder: async (token, outTradeNo) => {
+      calls.verifyPaymentOrder++;
+      const order = [...paymentOrders.values()].find(item => item.out_trade_no === outTradeNo && item.user_id === Number(token.slice(6)));
+      if (order) order.status = 'COMPLETED';
+    },
     logout: async () => {},
     generate: async (_key, input) => {
       calls.generate++;
@@ -44,6 +73,7 @@ async function setup(overrides = {}) {
       return { data: [{ b64_json: png }] };
     }
   };
+  Object.assign(gateway, overrides.gateway);
   const app = createApplication({ dataDir: directory, gateway, publicOrigin: 'http://127.0.0.1:8788', integration: overrides.integration, concurrency: overrides.concurrency });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${app.server.address().port}`;
@@ -74,6 +104,133 @@ async function setup(overrides = {}) {
   }
   return { app, calls, directory, origin, request, login, waitJob, stop };
 }
+
+test('usage dashboard records image requests and actual linked-key costs for admins only', async () => {
+  const site = await setup({ role: 'admin' });
+  try {
+    const cookie = await site.login();
+    assert.equal((await site.request('/api/me', { cookie })).data.isAdmin, true);
+    const thread = (await site.request('/api/threads', { method: 'POST', cookie, body: {} })).data.thread;
+    const accepted = await site.request('/api/jobs', { method: 'POST', cookie, body: {
+      clientRequestId: crypto.randomUUID(), threadId: thread.id, prompt: 'A small blue vase',
+      count: 1, size: '2K', groupId: 2, references: []
+    } });
+    assert.equal(accepted.status, 202);
+    await site.waitJob(accepted.data.job.id, cookie);
+
+    const report = await site.request('/api/admin/usage?days=30', { cookie });
+    assert.equal(report.status, 200);
+    assert.equal(report.data.local.types.find(row => row.eventType === 'image_request').images, 1);
+    assert.equal(report.data.upstream.available, true);
+    assert.equal(report.data.upstream.todayActualCost, 0.03);
+    assert.equal(report.data.upstream.totalActualCost, 1.2);
+    assert.equal(report.data.upstream.accounts[0].userId, 1);
+    assert.equal(site.calls.apiKeysUsage, 1);
+    assert.equal(Object.hasOwn(report.data.local.recent[0], 'prompt'), false);
+    assert.equal(Object.hasOwn(report.data.local.recent[0], 'email'), false);
+  } finally { await site.stop(); }
+});
+
+test('regular accounts cannot read the usage dashboard or trigger upstream usage queries', async () => {
+  const site = await setup();
+  try {
+    const cookie = await site.login();
+    assert.equal((await site.request('/api/me', { cookie })).data.isAdmin, false);
+    const denied = await site.request('/api/admin/usage?days=30', { cookie });
+    assert.equal(denied.status, 403);
+    assert.equal(site.calls.apiKeysUsage, 0);
+  } finally { await site.stop(); }
+});
+
+test('billing validates checkout limits, scopes orders to their owner, and records only upstream-confirmed credits', async () => {
+  const site = await setup();
+  try {
+    const cookie = await site.login();
+    const checkout = await site.request('/api/account/billing', { cookie });
+    assert.equal(checkout.status, 200);
+    assert.equal(checkout.data.checkout.multiplier, 1.1);
+    assert.equal(checkout.data.checkout.methods[0].id, 'wxpay');
+
+    const underMinimum = await site.request('/api/account/billing/orders', { method: 'POST', cookie, body: { amount: '9.99', paymentType: 'wxpay' } });
+    assert.equal(underMinimum.status, 400);
+    assert.equal(site.calls.createPaymentOrder, 0);
+
+    const created = await site.request('/api/account/billing/orders', { method: 'POST', cookie, body: { amount: '25.00', paymentType: 'wxpay' } });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.order.status, 'PENDING');
+    assert.match(created.data.order.qrCode, /^weixin:/);
+    assert.equal(site.calls.createPaymentOrder, 1);
+    assert.equal(site.app.store.usageStats(30).topups[0].status, 'PENDING');
+
+    const otherCookie = await site.login('other@example.test');
+    assert.equal((await site.request(`/api/account/billing/orders/${created.data.order.id}`, { cookie: otherCookie })).status, 404);
+
+    const verified = await site.request('/api/account/billing/orders/verify', { method: 'POST', cookie, body: {
+      id: created.data.order.id, outTradeNo: created.data.order.outTradeNo
+    } });
+    assert.equal(verified.status, 200);
+    assert.equal(verified.data.order.status, 'COMPLETED');
+    assert.equal(site.calls.verifyPaymentOrder, 1);
+    assert.equal(site.app.store.usageStats(30).topups[0].status, 'COMPLETED');
+    assert.equal(site.app.store.usageStats(30).topups[0].creditedCents, 2500);
+  } finally { await site.stop(); }
+});
+
+test('administrator access is checked again after a role change', async () => {
+  const options = { role: 'admin' };
+  const site = await setup(options);
+  try {
+    const cookie = await site.login();
+    assert.equal((await site.request('/api/admin/usage', { cookie })).status, 200);
+    options.role = 'user';
+    assert.equal((await site.request('/api/admin/usage', { cookie })).status, 403);
+    assert.equal((await site.request('/api/me', { cookie })).data.isAdmin, false);
+  } finally { await site.stop(); }
+});
+
+test('retail checkout binds a single quote to the login, method and amount and counts only site orders', async () => {
+  const base = '/api/account/billing', created = [];
+  const site = await setup({ gateway: {
+    paymentCheckoutInfo: async () => ({ balance_retail_pricing_enabled: true, methods: {
+      wxpay_direct: { available: true, currency: 'CNY', single_min: 10, single_max: 50 },
+      stripe: { available: true }, alipay: { available: true, daily_limit: 100, daily_remaining: 0 }
+    }}),
+    paymentQuote: async () => ({ quote_token: 'fixture-quote', retail_quote: { pay_amount: 35, currency: 'CNY',
+      credited_amount_usd: 5, expires_at: new Date(Date.now() + 60_000).toISOString() } }),
+    createPaymentOrder: async (_, input) => {
+      created.push(input);
+      return { order_id: 75, amount: 5, pay_amount: 35, currency: 'CNY', qr_code: 'weixin://fixture' };
+    },
+    paymentOrders: async () => [75, 76].map(id => ({ id, user_id: 1, order_type: 'balance', amount: 5, pay_amount: 35,
+      currency: 'CNY', status: 'COMPLETED', qr_code: 'weixin://fixture' }))
+  }});
+  try {
+    const cookie = await site.login(), other = await site.login('other@example.test');
+    const post = (route, body, login = cookie) => site.request(base + route, { method: 'POST', cookie: login, body });
+    const body = { amount: 5, paymentType: 'wxpay' };
+    assert.equal((await post('/orders', body)).status, 409);
+    for (const paymentType of ['alipay','stripe']) assert.equal((await post('/orders', { ...body, paymentType })).status, 400);
+    const result = await post('/quote', body);
+    assert.equal(result.status, 200);
+    assert.equal(JSON.stringify(result.data).includes('fixture-quote'), false);
+    const confirmed = { ...body, quoteId: result.data.quote.quoteId };
+    assert.equal((await post('/orders', confirmed, other)).status, 409);
+    assert.equal((await post('/orders', { ...confirmed, amount: 6 })).status, 409);
+    const attempts = await Promise.all([post('/orders', confirmed), post('/orders', confirmed)]);
+    assert.deepEqual(attempts.map(x => x.status).sort(), [201, 409]);
+    assert.equal(created.length, 1);
+    assert.equal(created[0].quote_token, 'fixture-quote');
+    assert.equal(new URL(created[0].return_url).hash, '#billing');
+    const history = await site.request(base + '/orders', { cookie });
+    assert.equal(history.data.orders.length, 2);
+    assert.ok(history.data.orders.every(item => !item.qrCode));
+    const rows = site.app.store.usageStats(7).topups;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].orders, 1);
+    assert.equal(rows[0].creditedCents, 500);
+    assert.equal(rows[0].paidCents, 3500);
+  } finally { await site.stop(); }
+});
 
 test('uses the authenticated user, deduplicates submissions, and isolates seven-day media', async () => {
   const site = await setup();

@@ -88,14 +88,14 @@ test('known unsupported image parameters explain interface incompatibility witho
  assert.equal(classifyFailure(400,{error:{message:"Unknown parameter: 'tools[0].n'."}}).reason,'batch_unsupported');
 });
 
-test('2.5 and 2.6 Flare and Sunburst omit response_format on JSON and multipart while legacy model requests retain it',async()=>{
+test('Images 2.5 and both 2.6 models omit response_format on JSON and multipart while legacy model requests retain it',async()=>{
  const requests=[];const upstream=createServer(async(req,res)=>{const parts=[];for await(const p of req)parts.push(p);const text=Buffer.concat(parts).toString(),multipart=String(req.headers['content-type']).includes('multipart'),model=multipart?/name="model"\r\n\r\n([^\r]+)/.exec(text)?.[1]:JSON.parse(text).model;const hasFormat=multipart?text.includes('name="response_format"'):Object.hasOwn(JSON.parse(text),'response_format');requests.push({path:req.url,model,hasFormat});const rejected=model.endsWith('-flare')||model.endsWith('-sunburst')?hasFormat:false;res.writeHead(rejected?400:200,{'content-type':'application/json'}).end(JSON.stringify(rejected?{error:{message:"Unknown parameter: 'response_format'."}}:{data:[{b64_json:'fixture-image'}]}));});await new Promise(r=>upstream.listen(0,'127.0.0.1',r));
  try{
   const gateway=createGateway('http://127.0.0.1:'+upstream.address().port,'gpt-image-2.5');
-  for(const model of ['gpt-image-2.5-flare','gpt-image-2.5-sunburst','gpt-image-2.6-flare','gpt-image-2.6-sunburst','gpt-image-2.5'])for(const references of [[],[{mime:'image/png',bytes:Buffer.from('fixture')}]]){
-   const result=await gateway.generate('fixture-only-key',{model,prompt:'test',size:'2K',count:1,references});assert.equal(result.data.length,1);const last=requests.at(-1);assert.equal(last.model,model);assert.equal(last.path,references.length?'/v1/images/edits':'/v1/images/generations');assert.equal(last.hasFormat,model==='gpt-image-2.5');
+  for(const model of ['gpt-image-2.5','gpt-image-2.6-flare','gpt-image-2.6-sunburst','legacy-image'])for(const references of [[],[{mime:'image/png',bytes:Buffer.from('fixture')}]]){
+   const result=await gateway.generate('fixture-only-key',{model,prompt:'test',size:'2K',count:1,references});assert.equal(result.data.length,1);const last=requests.at(-1);assert.equal(last.model,model);assert.equal(last.path,references.length?'/v1/images/edits':'/v1/images/generations');assert.equal(last.hasFormat,model==='legacy-image');
   }
-  assert.equal(requests.length,10);
+  assert.equal(requests.length,8);
  }finally{await new Promise(r=>upstream.close(r));}
 });
 

@@ -1,4 +1,4 @@
-# Ritel.SI Visora · 在线生图工作台 1.6.3
+# Ritel.SI Visora · 在线生图工作台 1.6.5
 
 Ritel.SI Visora是可自行部署的图片创作网站：在同一处完成想法讨论、确认生图、风格选择、会话管理和图片编辑。前端为 React，服务端为 Node.js 24 和 SQLite。
 
@@ -18,7 +18,9 @@ Ritel.SI Visora是可自行部署的图片创作网站：在同一处完成想�
 
 完整更新见 [CHANGELOG.md](CHANGELOG.md)。
 
-生图模型可明确选择 2.5 / 2.6 的 Flare（快速）或 Sunburst（强力）；默认 2.5 Sunburst。部署时同步设置 `IMAGE_MODELS`，中转的分组权限及渠道可用性仍需单独确认。渠道明确返回维护或无可用线路时会显示相应原因；不会因失败自动切换模型或重试。
+新建创作默认选择 Sunburst 2.6（强力），也可选 Flare 2.6（快速）或 Images 2.5。已保存的会话与草稿保留原选择。服务端未指定模型时仍使用 `IMAGE_MODEL`。旧的 2.5 Flare / Sunburst 草稿和待确认方案统一使用 Images 2.5。部署时同步设置 `IMAGE_MODELS`，中转的分组权限及渠道可用性仍需单独确认。渠道明确返回维护或无可用线路时会显示相应原因；不会因失败自动切换模型或重试。
+
+对话模型可选 `gpt-6-luna`、`gpt-6.1-sol` 和 `gpt-6.2-sol`，默认 `gpt-6-luna`。
 
 当前工作台输出仍为静态图片，尚未接入 2.6 的 GIF 输出参数和动画保存流程。
 
@@ -64,7 +66,7 @@ npm run build:published
 npm run release:package
 ```
 
-构建全部在本地完成。`release/v1.5.2/` 生成允许公开的源码目录、部署目录、两个压缩包与 SHA-256 清单。服务器只接收编译产物，运行 Node.js 或通用 Compose 模板。
+构建全部在本地完成。`release/v1.6.5/` 生成允许公开的源码目录、部署目录、两个压缩包与 SHA-256 清单。服务器只接收编译产物，运行 Node.js 或通用 Compose 模板。
 
 - 部署入口：[deploy/README.md](deploy/README.md)
 - 1.5 验收与上线步骤：[docs/RELEASE_1.5.md](docs/RELEASE_1.5.md)

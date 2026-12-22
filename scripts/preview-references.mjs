@@ -2,11 +2,12 @@ import { createApplication } from '../server/index.mjs';
 import { createGateway } from '../server/gateway.mjs';
 import { createReferenceLibrary } from '../server/reference-library.mjs';
 import { resolve } from 'node:path';
+import { DEFAULT_IMAGE_MODEL } from '../shared/image-models.mjs';
 
 // Explicit loopback-only demo: isolated state and no real upstream credentials.
 const root = resolve(import.meta.dirname,'../../../..');
 const library = createReferenceLibrary(process.env.REFERENCE_LIBRARY_ROOT || resolve(root,'third-party'));
-const gateway = createGateway('http://127.0.0.1:1','gpt-image-2.5-sunburst',true);
+const gateway = createGateway('http://127.0.0.1:1',DEFAULT_IMAGE_MODEL,true);
 const app = createApplication({demo:true,gateway,referenceLibrary:library,dataDir:resolve('data/reference-preview'),cookieName:'visora_reference_preview',previewId:'reference-library-20261106'});
 const auth = await gateway.login('demo','demo');
 const token = app.store.saveSession(auth.user,auth.access_token,null,auth.expires_in);
