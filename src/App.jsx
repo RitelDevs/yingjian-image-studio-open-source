@@ -157,7 +157,7 @@ function Login({ onLogin, demo, integration, embedded = false }) {
         <div className="login-preview-head"><span>你的创作空间</span><ArrowUpRight size={23} /></div>
         <div className="login-statement">下一幅。<br />由你定义<span>。</span></div>
         <div className="login-art-collection"><img src="/editorial/architecture.svg" width="1600" height="1100" alt="" /></div>
-        <div className="preview-footer"><span>IMAGES 2.5</span><span>MAKE IT YOURS.</span></div>
+        <div className="preview-footer"><span>GPT IMAGE 2.6</span><span>MAKE IT YOURS.</span></div>
       </aside>
     </main>
   </div>;

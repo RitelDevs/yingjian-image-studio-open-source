@@ -1,4 +1,5 @@
 import { STYLE_CATALOG } from '../shared/style-catalog.mjs';
+import { createImageModelSelection } from '../server/image-models.mjs';
 import { createChatModelSelection } from '../server/chat-models.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -223,7 +224,7 @@ test('selected conversation models reach ordinary and professional requests; ima
     assert.equal(site.calls.chats.at(-1).payload.model, 'gpt-6.1-sol');
     const confirmed = await site.confirm(cookie, plan.id, { chatModel: 'untrusted-override' });
     assert.equal(confirmed.status, 202);const image = await site.wait(confirmed.data.job.id, cookie);
-    assert.equal(image.model, 'gpt-image-2.5');assert.equal(site.calls.images.length, 1);
+    assert.equal(image.model, 'gpt-image-2.6-flare');assert.equal(site.calls.images.length, 1);
   } finally { await site.stop(); }
 });
 
@@ -255,15 +256,19 @@ test('image model is snapshotted in chat plans and cannot be replaced by confirm
  try {
   const cookie=await site.login();
   const config=(await site.request('/api/me',{cookie})).data;
-  const models=['gpt-image-2.5','gpt-image-2.6-flare','gpt-image-2.6-sunburst'];
+  const publicConfig=(await site.request('/api/config')).data;
+  assert.equal(config.model,'gpt-image-2.6-flare');
+  assert.equal(publicConfig.model,config.model);
+  assert.deepEqual(publicConfig.imageModels,config.imageModels);
+  const models=['gpt-image-2.6-flare','gpt-image-2.6-sunburst'];
   assert.deepEqual(config.imageModels.map(item=>item.id),models);
-  assert.deepEqual(config.imageModels.map(item=>item.label),['Images 2.5','Flare 2.6 · 快速','Sunburst 2.6 · 强力']);
+  assert.deepEqual(config.imageModels.map(item=>item.label),['GPT 2.6 Flare','GPT 2.6 Sunburst']);
   for(const [index,model] of models.entries()) {
   const thread=await site.thread(cookie);
   const plan=await site.chat(cookie,thread,{imageModel:model,references:[{dataUrl:'data:image/png;base64,'+png}]});
   assert.equal(plan.proposal.settings.imageModel,model);assert.equal(plan.context.imageModel,model);
   assert.equal((await site.confirm(cookie,plan.id,{imageModel:models[(index+1)%models.length]})).status,409);assert.equal(site.calls.images.length,index);
-  const accepted=await site.confirm(cookie,plan.id,index===0?{imageModel:'gpt-image-2.5-sunburst'}:undefined);const duplicate=await site.confirm(cookie,plan.id);
+  const accepted=await site.confirm(cookie,plan.id,{imageModel:model});const duplicate=await site.confirm(cookie,plan.id);
   assert.equal(duplicate.data.job.id,accepted.data.job.id);
   const done=await site.wait(accepted.data.job.id,cookie);assert.equal(done.model,model);assert.equal(site.calls.images.length,index+1);assert.equal(site.calls.images.at(-1).payload.model,model);assert.equal(site.calls.images.at(-1).payload.references.length,1);
   }
@@ -275,12 +280,12 @@ test('both style modes and direct image tasks dispatch their selected image mode
  try{
   const cookie=await site.login(),thread=await site.thread(cookie),style=STYLE_CATALOG.find(item=>item.inputMode!=='reference');
   for(const mode of ['template','professional']){
-   const r=await site.request('/api/style-plans',{cookie,body:{clientRequestId:crypto.randomUUID(),threadId:thread,styleId:style.id,styleVersion:style.version,subject:'一个轮椅',groupId:2,size:'2K',count:1,styleOptimization:mode,imageModel:'gpt-image-2.5-sunburst',chatModel:'gpt-6-luna',references:[{dataUrl:'data:image/png;base64,'+png}]}});assert.ok([201,202].includes(r.status));
-   const plan=await site.wait(r.data.job.id,cookie);assert.equal(plan.proposal.settings.imageModel,'gpt-image-2.5');
-   const image=await site.confirm(cookie,plan.id);const done=await site.wait(image.data.job.id,cookie);assert.equal(done.model,'gpt-image-2.5');assert.equal(site.calls.images.at(-1).payload.model,'gpt-image-2.5');assert.equal(site.calls.images.at(-1).payload.references.length,1);
+   const r=await site.request('/api/style-plans',{cookie,body:{clientRequestId:crypto.randomUUID(),threadId:thread,styleId:style.id,styleVersion:style.version,subject:'一个轮椅',groupId:2,size:'2K',count:1,styleOptimization:mode,imageModel:'gpt-image-2.6-sunburst',chatModel:'gpt-6-luna',references:[{dataUrl:'data:image/png;base64,'+png}]}});assert.ok([201,202].includes(r.status));
+   const plan=await site.wait(r.data.job.id,cookie);assert.equal(plan.proposal.settings.imageModel,'gpt-image-2.6-sunburst');
+   const image=await site.confirm(cookie,plan.id);const done=await site.wait(image.data.job.id,cookie);assert.equal(done.model,'gpt-image-2.6-sunburst');assert.equal(site.calls.images.at(-1).payload.model,'gpt-image-2.6-sunburst');assert.equal(site.calls.images.at(-1).payload.references.length,1);
   }
   assert.equal(site.calls.chats.length,1);assert.equal(site.calls.chats[0].payload.model,'gpt-6-luna');
-  const direct=await site.request('/api/jobs',{cookie,body:{clientRequestId:crypto.randomUUID(),threadId:thread,prompt:'一个轮椅',groupId:2,imageModel:'gpt-image-2.5-flare'}});assert.equal(direct.status,202);assert.equal((await site.wait(direct.data.job.id,cookie)).model,'gpt-image-2.5');assert.equal(site.calls.images.at(-1).payload.model,'gpt-image-2.5');
+  const direct=await site.request('/api/jobs',{cookie,body:{clientRequestId:crypto.randomUUID(),threadId:thread,prompt:'一个轮椅',groupId:2,imageModel:'gpt-image-2.6-flare'}});assert.equal(direct.status,202);assert.equal((await site.wait(direct.data.job.id,cookie)).model,'gpt-image-2.6-flare');assert.equal(site.calls.images.at(-1).payload.model,'gpt-image-2.6-flare');
  }finally{await site.stop();}
 });
 
@@ -288,7 +293,7 @@ test('invalid image models are rejected before chat or generation dispatch', asy
  const site=await fixture();
  try{
   const cookie=await site.login(),thread=await site.thread(cookie),style=STYLE_CATALOG.find(item=>item.inputMode!=='reference');
-  for(const imageModel of ['sunburst','gpt-image-unknown','',null,{},[]]){
+  for(const imageModel of ['gpt-image-2.5','gpt-image-2.5-flare','gpt-image-2.5-sunburst','seedream-5.5','sunburst','gpt-image-unknown','',null,{},[]]){
    assert.equal((await site.submit(cookie,thread,{imageModel})).status,400);
    assert.equal((await site.request('/api/style-plans',{cookie,body:{clientRequestId:crypto.randomUUID(),threadId:thread,styleId:style.id,styleVersion:style.version,subject:'轮椅',groupId:2,imageModel}})).status,400);
    assert.equal((await site.request('/api/jobs',{cookie,body:{clientRequestId:crypto.randomUUID(),threadId:thread,prompt:'轮椅',groupId:2,imageModel}})).status,400);
@@ -297,15 +302,48 @@ test('invalid image models are rejected before chat or generation dispatch', asy
  }finally{await site.stop();}
 });
 
-test('gateway normalizes legacy 2.5 aliases in image JSON and multipart and never retries',async()=>{
+test('old deployment defaults and allowlists cannot restore the retired image tier', () => {
+  const flare = 'gpt-image-2.6-flare', sunburst = 'gpt-image-2.6-sunburst';
+  const retired = ['gpt-image-2.5', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'];
+  for (const previous of retired) {
+    const selection = createImageModelSelection(previous, [...retired, flare, sunburst]);
+    assert.deepEqual(selection.models.map(model => model.id), [flare, sunburst]);
+    assert.equal(selection.select(), flare);
+    assert.throws(() => selection.select(previous), { reason: 'image_model_retired' });
+  }
+  assert.deepEqual(createImageModelSelection(sunburst, retired).models.map(model => model.id), [sunburst]);
+});
+
+test('retired or pre-selector proposals require a new plan and never trigger a replacement image', async () => {
+  const site = await fixture();
+  try {
+    const cookie = await site.login();
+    for (const imageModel of [undefined, 'gpt-image-2.5', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst']) {
+      const thread = await site.thread(cookie);
+      const plan = await site.chat(cookie, thread);
+      const proposal = site.app.store.contextJob(plan.id).proposal;
+      proposal.settings.imageModel = imageModel;
+      site.app.store.db.prepare('UPDATE messages SET proposal_json=? WHERE id=?').run(JSON.stringify(proposal), plan.id);
+      for (const patch of [{}, { imageModel: 'gpt-image-2.6-flare' }]) {
+        const result = await site.confirm(cookie, plan.id, patch);
+        assert.equal(result.status, 409);
+        assert.match(result.data.error, /已下线/);
+      }
+      assert.equal(site.app.store.messages(thread, 1).length, 1);
+    }
+    assert.equal(site.calls.images.length, 0);
+  } finally { await site.stop(); }
+});
+
+test('gateway sends the selected 2.6 model in image JSON and multipart and never retries',async()=>{
  const requests=[];let fail=false;
  const upstream=createServer(async(req,res)=>{const chunks=[];for await(const part of req)chunks.push(part);requests.push({path:req.url,body:Buffer.concat(chunks).toString()});res.writeHead(fail?400:200,{'content-type':'application/json'});res.end(JSON.stringify(fail?{error:{message:'Model not supported'}}:{data:[{b64_json:png}]}));});
  await new Promise(r=>upstream.listen(0,'127.0.0.1',r));const gateway=createGateway('http://127.0.0.1:'+upstream.address().port,'gpt-image-2.5');
  try{
-  for(const model of ['gpt-image-2.5-flare','gpt-image-2.5-sunburst'])for(const references of [[],[{mime:'image/png',bytes:Buffer.from(png,'base64')}]] ){
-   await gateway.generate('fixture-only-key',{model,prompt:'轮椅',size:'2K',count:1,references});const sent=requests.at(-1);assert.equal(sent.path,references.length?'/v1/images/edits':'/v1/images/generations');assert.ok(sent.body.includes('gpt-image-2.5'));assert.ok(!sent.body.includes(model));if(!references.length)assert.equal(JSON.parse(sent.body).model,'gpt-image-2.5');
+  for(const model of ['gpt-image-2.6-flare','gpt-image-2.6-sunburst'])for(const references of [[],[{mime:'image/png',bytes:Buffer.from(png,'base64')}]] ){
+   await gateway.generate('fixture-only-key',{model,prompt:'轮椅',size:'2K',count:1,references});const sent=requests.at(-1);assert.equal(sent.path,references.length?'/v1/images/edits':'/v1/images/generations');assert.ok(sent.body.includes(model));if(!references.length)assert.equal(JSON.parse(sent.body).model,model);
   }
-  fail=true;await assert.rejects(gateway.generate('fixture-only-key',{model:'gpt-image-2.5-flare',prompt:'轮椅',size:'2K',count:1,references:[]}));assert.equal(requests.length,5);
+  fail=true;await assert.rejects(gateway.generate('fixture-only-key',{model:'gpt-image-2.6-flare',prompt:'轮椅',size:'2K',count:1,references:[]}));assert.equal(requests.length,5);
  }finally{await new Promise(r=>upstream.close(r));}
 });
 
@@ -314,10 +352,10 @@ test('direct mode bypasses chat, compiles optional style locally and pins custom
  const site=await fixture();
  try{
   const cookie=await site.login(),thread=await site.thread(cookie),style=STYLE_CATALOG.find(item=>item.inputMode!=='reference');
-  const body={clientRequestId:crypto.randomUUID(),threadId:thread,prompt:'轮椅直出',groupId:2,size:'custom',pixelSize:{width:1000,height:1500},imageModel:'gpt-image-2.5-sunburst',references:[{dataUrl:'data:image/png;base64,'+png}],useContext:false,styleId:style.id,styleVersion:style.version};
+  const body={clientRequestId:crypto.randomUUID(),threadId:thread,prompt:'轮椅直出',groupId:2,size:'custom',pixelSize:{width:1000,height:1500},imageModel:'gpt-image-2.6-sunburst',references:[{dataUrl:'data:image/png;base64,'+png}],useContext:false,styleId:style.id,styleVersion:style.version};
   const results=await Promise.all([site.request('/api/jobs',{cookie,body}),site.request('/api/jobs',{cookie,body})]);assert.ok(results.every(r=>[200,202].includes(r.status)));assert.equal(results[0].data.job.id,results[1].data.job.id);
   const job=await site.wait(results[0].data.job.id,cookie);assert.equal(job.status,'done');assert.equal(job.kind,'image');assert.equal(job.context.generationMode,'direct');assert.equal(job.context.userPrompt,'轮椅直出');assert.deepEqual(job.context.pixelSize,{width:1008,height:1504});assert.equal(job.context.style.id,style.id);assert.equal(site.calls.chats.length,0);assert.equal(site.calls.images.length,1);
-  const sent=site.calls.images[0].payload;assert.equal(sent.model,'gpt-image-2.5');assert.deepEqual(sent.pixelSize,{width:1008,height:1504});assert.equal(sent.references.length,1);assert.match(sent.prompt,/轮椅直出/);assert.match(sent.prompt,/风格规则/);
+  const sent=site.calls.images[0].payload;assert.equal(sent.model,'gpt-image-2.6-sunburst');assert.deepEqual(sent.pixelSize,{width:1008,height:1504});assert.equal(sent.references.length,1);assert.match(sent.prompt,/轮椅直出/);assert.match(sent.prompt,/风格规则/);
  }finally{await site.stop();}
 });
 

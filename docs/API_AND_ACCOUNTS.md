@@ -13,7 +13,8 @@
 | 配置 | 含义 |
 | --- | --- |
 | `GATEWAY_BASE_URL` | Sub2API 根地址；账号 API 和 `/v1` 推理都经此适配器 |
-| `IMAGE_MODEL` | 图片模型别名，默认 `gpt-image-2.5` |
+| `IMAGE_MODEL` | 请求省略生图模型时的默认值，默认为 `gpt-image-2.6-flare` |
+| `IMAGE_MODELS` | 逗号分隔的站点生图模型列表，默认提供 Flare 和 Sunburst |
 | `CHAT_MODEL` | 对话/编辑/专业优化模型别名，默认 `gpt-6-luna` |
 | `PUBLIC_ORIGINS` | 可选，逗号分隔的本站可信 HTTPS 域名；配置后按 Host 严格匹配 |
 | `PUBLIC_ORIGIN` | 本站准确 HTTPS Origin，用于安全 Cookie 和来源校验 |
@@ -127,11 +128,13 @@ Turnstile 配置仍取自 Sub2API；本站转交单次验证证明，并区分�
 
 ## 生图模型选择
 
-服务端 `IMAGE_MODEL` 的兼容默认仍为 `gpt-image-2.5`；`IMAGE_MODELS` 是逗号分隔的站点白名单，默认包含配置默认值及可选模型。`/api/config`、`/api/me` 返回带 `id/label` 的 `imageModels`。界面名称为 `Images 2.5`、`Flare 2.6 · 快速`、`Sunburst 2.6 · 强力`；只有 2.6 型号有 Flare/Sunburst 分支。新建创作在白名单含 Sunburst 时默认选 `gpt-image-2.6-sunburst`，已保存会话/草稿继续使用自己的选择。实际权限、供给和价格由所选中转分组决定。
+默认提供 `gpt-image-2.6-flare`（GPT 2.6 Flare）和 `gpt-image-2.6-sunburst`（GPT 2.6 Sunburst）。`/api/config` 与 `/api/me` 返回服务端默认值 `model` 及带 `id`、`label` 的 `imageModels`。列表包含服务端默认模型。旧配置里的 2.5 默认值按 Flare 处理，旧列表中的 2.5 及其 Flare、Sunburst 别名会被移除。实际权限、供给和价格由所选分组决定。
 
-`/api/chat`、`/api/style-plans`、`/api/jobs`接受imageModel。对话本身仍用chatModel，生图模型保存在本轮上下文/待确认方案settings.imageModel中，确认后写入生图job.model；队列与网关以该记录发送JSON或multipart的model。确认请求不能替换已锁定的生图模型。旧版无imageModel的方案沿用原gpt-image-2.5，不静默切换为新模型；若上游不再支持则如实报错，不自动降级或重试。重新生成会带回原模型选择（仍可用时），需要重新确认。
+新建创作优先选择 Sunburst。已保存的 2.6 选择保持不变。恢复 2.5 草稿或从 2.5 历史作品重新生成时，输入区预选 Flare，用户可以更改后提交。已有任务和例图保留原来的模型信息。
 
-选择按用户/会话保存；新会话默认 Sunburst 2.6 强力，对话默认 GPT-6-luna。编辑台为本地参数调整，不额外调用这两个生图模型。
+`/api/chat`、`/api/style-plans`、`/api/jobs` 接受 `imageModel`。省略时使用服务端默认值，显式传入已下线的 2.5 型号会返回 400。对话仍使用 `chatModel`。生图模型保存在 `settings.imageModel`，确认后写入 `job.model`。队列和网关按记录发送，失败不自动切换或重试。
+
+确认请求不能替换已锁定的模型。旧版 2.5 方案和早期未记录型号的待确认方案返回 409，需要重新整理。已确认方案的重复请求仍返回原有任务，不会再次生图。
 
 ## 充值与用量管理（1.6.5）
 

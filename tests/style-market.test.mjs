@@ -98,7 +98,7 @@ test('style preparation is local and confirmation pins prompt, settings, style a
   assert.equal(plan.kind, 'chat'); assert.equal(plan.status, 'done'); assert.equal(plan.proposal.state, 'ready');
   assert.equal(plan.proposal.style.version, defaultStyle.version); assert.equal(plan.proposal.style.id, defaultStyle.id);
   assert.ok(plan.proposal.prompt.includes('周末放空'));
-  assert.deepEqual(plan.proposal.context, { enabled: false, imageModel: 'gpt-image-2.5' });
+  assert.deepEqual(plan.proposal.context, { enabled: false, imageModel: 'gpt-image-2.6-flare' });
   assert.equal(f.calls.images.length + f.calls.chats.length + f.calls.keys.length, 0);
   assert.equal(f.app.queue.active + f.app.queue.waiting, 0);
   assert.equal((await f.confirm(cookie, plan.id, { confirmed: false })).status, 400);
@@ -242,7 +242,7 @@ test('style generation uses actual generations/edits gateway routes and never in
   assert.equal(f.calls.wire[0].route, '/v1/images/edits');
   const fields = f.calls.wire[0].fields;
   // FormData encodes line endings as CRLF; the prompt text is otherwise identical.
-  assert.equal(fields.get('prompt').replaceAll('\r\n', '\n'), withRef.data.job.proposal.prompt); assert.equal(fields.get('model'), 'gpt-image-2.5');
+  assert.equal(fields.get('prompt').replaceAll('\r\n', '\n'), withRef.data.job.proposal.prompt); assert.equal(fields.get('model'), 'gpt-image-2.6-flare');
   assert.equal(fields.getAll('image[]').length, 1);
   assert.deepEqual(Buffer.from(await fields.get('image[]').arrayBuffer()), Buffer.from(png, 'base64'));
   const fresh = await f.prepare(cookie, threadId, { subject: '新的独立画面' });

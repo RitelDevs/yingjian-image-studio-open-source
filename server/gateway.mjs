@@ -1,5 +1,5 @@
 import { normalizeImageBackground } from '../shared/image-background.mjs';
-import { IMAGE_MODEL_OPTIONS, normalizeImageModelId } from '../shared/image-models.mjs';
+import { IMAGE_MODEL_OPTIONS, isRetiredImageModel, normalizeImageModelId } from '../shared/image-models.mjs';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { resolveImageRequestGeometry } from './image-request-geometry.mjs';
@@ -296,7 +296,8 @@ export function createGateway(baseUrl, model, demo = false, options = {}) {
       return typeof answer?.content === 'string' ? answer.content : '';
     },
     async generate(key, { prompt, size, count, references, aspectRatio = 'auto', model: selectedModel = model, pixelSize, background = 'auto' }) {
-      const requestModel = normalizeImageModelId(selectedModel);
+      if (isRetiredImageModel(selectedModel)) throw new GatewayError('Images 2.5 已下线，请重新选择生图模型。', 400, false, 'image_model_retired');
+      const requestModel = selectedModel;
       background = normalizeImageBackground(background);
       const { requestSize } = resolveImageRequestGeometry({ size, aspectRatio, pixelSize, references });
       if (demo) {
@@ -307,7 +308,7 @@ export function createGateway(baseUrl, model, demo = false, options = {}) {
       }
       const route = references.length ? '/v1/images/edits' : '/v1/images/generations';
       let body, headers = { authorization: `Bearer ${key}` };
-      // Native GPT Image 2.5/2.6 returns b64_json without the legacy response_format request field.
+      // Native GPT Image 2.6 returns b64_json without the legacy response_format request field.
       const useResponseFormat = !IMAGE_MODEL_OPTIONS.some(item => item.id === requestModel);
       if (references.length) {
         body = new FormData();

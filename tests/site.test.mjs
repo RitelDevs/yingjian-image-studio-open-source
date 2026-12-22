@@ -465,11 +465,11 @@ test('routes the fixed model through generations and uploaded references through
     await gateway.generate('test-key', { prompt: 'Change the light', size: '2K', count: 1,
       references: [{ mime: 'image/png', bytes: Buffer.from(png, 'base64') }] });
     assert.equal(hits[0].path, '/v1/images/generations');
-    assert.equal(JSON.parse(hits[0].body).model, 'gpt-image-2.5');
+    assert.equal(JSON.parse(hits[0].body).model, 'gpt-image-2.6-flare');
     assert.equal(hits[1].path, '/v1/images/edits');
     assert.match(hits[1].type, /multipart\/form-data/);
     assert.match(hits[1].body, /name="image\[\]"/);
-    assert.match(hits[1].body, /gpt-image-2.5/);
+    assert.match(hits[1].body, /gpt-image-2\.6-flare/);
   } finally { await new Promise((resolve) => mock.close(resolve)); }
 });
 

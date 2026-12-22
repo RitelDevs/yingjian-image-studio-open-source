@@ -18,7 +18,9 @@ Ritel.SI Visora是可自行部署的图片创作网站：在同一处完成想�
 
 完整更新见 [CHANGELOG.md](CHANGELOG.md)。
 
-新建创作默认选择 Sunburst 2.6（强力），也可选 Flare 2.6（快速）或 Images 2.5。已保存的会话与草稿保留原选择。服务端未指定模型时仍使用 `IMAGE_MODEL`。旧的 2.5 Flare / Sunburst 草稿和待确认方案统一使用 Images 2.5。部署时同步设置 `IMAGE_MODELS`，中转的分组权限及渠道可用性仍需单独确认。渠道明确返回维护或无可用线路时会显示相应原因；不会因失败自动切换模型或重试。
+生图可选 GPT 2.6 Flare（快速）和 GPT 2.6 Sunburst（强力）。新建创作默认选择 Sunburst。旧版 2.5 草稿和历史作品重新生成时，输入区会预选 Flare，发送前可以切换。已锁定 2.5 的待确认方案需要重新整理，无需改写历史记录。
+
+服务端未指定模型时使用 `IMAGE_MODEL`，默认 Flare。部署时同步设置 `IMAGE_MODELS`，实际权限和价格取决于所选分组。如果渠道维护或无可用线路，页面会提示原因，系统不会自动切换模型或重试。
 
 对话模型可选 `gpt-6-luna`、`gpt-6.1-sol` 和 `gpt-6.2-sol`，默认 `gpt-6-luna`。
 
@@ -45,7 +47,8 @@ npm run demo
 ```dotenv
 GATEWAY_BASE_URL=https://gateway.example.com
 PUBLIC_ORIGIN=https://images.example.com
-IMAGE_MODEL=gpt-image-2.5
+IMAGE_MODEL=gpt-image-2.6-flare
+IMAGE_MODELS=gpt-image-2.6-flare,gpt-image-2.6-sunburst
 CHAT_MODEL=gpt-6-luna
 JOB_CONCURRENCY=10
 DEMO_MODE=0

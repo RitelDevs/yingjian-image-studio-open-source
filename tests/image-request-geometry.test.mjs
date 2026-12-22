@@ -38,9 +38,9 @@ test('native upstream accepts every tier and both routes with pixel sizes, witho
     calls.push({size,path:req.url,multipart,bytes,body,valid});res.writeHead(valid?200:400,{'content-type':'application/json'}).end(JSON.stringify(valid?{data:[{b64_json:'fixture'}]}:{error:{message:`Invalid size '${size}'. Expected WIDTHxHEIGHT.`}}));
   });await new Promise(r=>upstream.listen(0,'127.0.0.1',r));
   try{
-    const gateway=createGateway('http://127.0.0.1:'+upstream.address().port,'gpt-image-2.5-sunburst');
+    const gateway=createGateway('http://127.0.0.1:'+upstream.address().port,'gpt-image-2.6-sunburst');
     const settings=[...['1K','2K','4K'].flatMap(size=>['auto','1:1','16:9','1:3','3:1'].map(aspectRatio=>({size,aspectRatio}))),...['A2','A3','A4'].map(size=>({size})),{size:'custom',pixelSize:{width:4096,height:4096}},{size:'custom',pixelSize:{width:512,height:512}}];
-    for(const model of ['gpt-image-2.5-flare','gpt-image-2.5-sunburst'])for(const input of settings)for(const references of [[],[{mime:'image/png',bytes:image}]]){
+    for(const model of ['gpt-image-2.6-flare','gpt-image-2.6-sunburst'])for(const input of settings)for(const references of [[],[{mime:'image/png',bytes:image}]]){
       const result=await gateway.generate('fixture-only-key',{...input,model,references,prompt:'Original prompt',count:1});assert.equal(result.data.length,1);
       const call=calls.at(-1);assert(call.valid);assert.equal(call.path,references.length?'/v1/images/edits':'/v1/images/generations');
       assert.doesNotMatch(call.body,/response_format/);assert(call.body.includes('Original prompt'));if(references.length)assert(call.bytes.includes(image));

@@ -1,5 +1,5 @@
 import { createImageModelSelection } from './image-models.mjs';
-import { DEFAULT_IMAGE_MODEL, normalizeImageModelId } from '../shared/image-models.mjs';
+import { DEFAULT_IMAGE_MODEL } from '../shared/image-models.mjs';
 import { createChatModelSelection } from './chat-models.mjs';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -156,7 +156,7 @@ function buildApplication(options, sub2apiAccount) {
   }
   async function api(req, res, path) {
     if (path === '/api/health' && req.method === 'GET') return send(res, 200, { ok: true, version: VERSION, ...(options.previewId ? { previewId: options.previewId } : {}), queue: { active: queue.active, waiting: queue.waiting, limit: queue.limit } });
-    if (path === '/api/config' && req.method === 'GET') return send(res, 200, { demo, version: VERSION, model: gateway.model, imageModels, chatModel, chatModels, integration, features: { styleOptimization: true, ...(referenceLibrary ? { referenceLibrary:true } : {}) }, ssoSources: sso.sourcesFor(requestPublicOrigin(req)), ...(sub2apiAccount ? { accountMode: 'sub2api', accountOrigin: sub2apiAccount.issuer } : {}) });
+    if (path === '/api/config' && req.method === 'GET') return send(res, 200, { demo, version: VERSION, model: imageSelection.defaultModel, imageModels, chatModel, chatModels, integration, features: { styleOptimization: true, ...(referenceLibrary ? { referenceLibrary:true } : {}) }, ssoSources: sso.sourcesFor(requestPublicOrigin(req)), ...(sub2apiAccount ? { accountMode: 'sub2api', accountOrigin: sub2apiAccount.issuer } : {}) });
     if (sub2apiAccount && /^\/api\/(?:login(?:[/-]|$)|demo-login$|sso(?:[/-]|$))/.test(path)) throw new GatewayError('请使用账号中心登录。', 404);
     if (path === '/api/login-config' && req.method === 'GET') { requestPublicOrigin(req); return send(res, 200, await gateway.loginConfig()); }
     if (await sso.handle(req, res, path, { send, parseJson, sessionCookie: cookie })) return;
@@ -270,7 +270,7 @@ function buildApplication(options, sub2apiAccount) {
       checkTestAccount(user);
       store.updateSession(session, { user });
       const groups = groupList(await gateway.groups(session.accessToken, session.context));
-      return send(res, 200, { user: { id: user.id, username: user.username, email: user.email, balance: user.balance }, isAdmin: !demo && !integration && user.status === 'active' && user.role === 'admin', groups, model: gateway.model, imageModels, chatModel, chatModels, demo, integration, features: { styleOptimization: true, ...(referenceLibrary ? { referenceLibrary:true } : {}) }, ...(sub2apiAccount ? { accountMode: 'sub2api', accountOrigin: sub2apiAccount.issuer, accountSecurityURL: sub2apiAccount.issuer + '/account/#security' } : {}) });
+      return send(res, 200, { user: { id: user.id, username: user.username, email: user.email, balance: user.balance }, isAdmin: !demo && !integration && user.status === 'active' && user.role === 'admin', groups, model: imageSelection.defaultModel, imageModels, chatModel, chatModels, demo, integration, features: { styleOptimization: true, ...(referenceLibrary ? { referenceLibrary:true } : {}) }, ...(sub2apiAccount ? { accountMode: 'sub2api', accountOrigin: sub2apiAccount.issuer, accountSecurityURL: sub2apiAccount.issuer + '/account/#security' } : {}) });
     }
     if (path === '/api/threads' && req.method === 'GET') return send(res, 200, { threads: store.threads(session.user_id) });
     if (path === '/api/threads' && req.method === 'POST') return send(res, 201, { thread: store.createThread(session.user_id) });
@@ -428,7 +428,7 @@ function buildApplication(options, sub2apiAccount) {
       if (Object.hasOwn(input, 'background') && input.background !== background) throw new GatewayError('方案的背景设置已锁定，请重新整理方案后再切换。', 409, false, 'background_locked');
       const selectedImageModel = imageSelection.stored(plan.proposal.settings.imageModel);
       try { resolveImageGeometry(size, aspectRatio, pixelSize); } catch(error) { throw new GatewayError(error.message,400); }
-      if (Object.hasOwn(input, 'imageModel') && normalizeImageModelId(input.imageModel) !== selectedImageModel) throw new GatewayError('方案的生图模型已锁定，请重新整理方案后再切换。', 409, false, 'image_model_locked');
+      if (Object.hasOwn(input, 'imageModel') && input.imageModel !== selectedImageModel) throw new GatewayError('方案的生图模型已锁定，请重新整理方案后再切换。', 409, false, 'image_model_locked');
       if (!groups.some(item => item.id === groupId)) throw new GatewayError('当前账号不能使用该方案的生图分组，请重新选择分组并整理方案。', 403);
       const images = plan.proposal.referenceIds.map(mediaId => store.media(mediaId, session.user_id));
       if (images.some(item => !item)) throw new GatewayError('方案中的参考图已过期，请重新上传后整理方案。', 400);
