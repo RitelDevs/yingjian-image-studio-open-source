@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL } from '../shared/chat-models.mjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { draftAspectRatio, draftPixelSize, resolveImageGeometry } from '../shared/image-geometry.mjs';
 import { DEFAULT_IMAGE_MODEL, SEEDREAM_MODEL, SEEDREAM_SIZES, normalizeImageModelId } from '../shared/image-models.mjs';
@@ -14,7 +15,7 @@ function seedreamSettings(groupId, size) {
     contextParentId: undefined, useContext: false };
 }
 
-export function useConversations({ call, userId, defaultGroupId, seedreamGroupId, defaultChatModel = 'gpt-6-luna', chatModels = [defaultChatModel], defaultImageModel = DEFAULT_IMAGE_MODEL, imageModels = [defaultImageModel], fileToDataUrl }) {
+export function useConversations({ call, userId, defaultGroupId, seedreamGroupId, defaultChatModel = DEFAULT_CHAT_MODEL, chatModels = [defaultChatModel], defaultImageModel = DEFAULT_IMAGE_MODEL, imageModels = [defaultImageModel], fileToDataUrl }) {
   const storageKey = `studio-active-thread:${userId}`;
   const revocationKey = `studio-style-revocations:${userId}`;
   const pendingStyleRevocations = useRef(null);

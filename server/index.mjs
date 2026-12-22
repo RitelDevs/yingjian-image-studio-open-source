@@ -1,3 +1,4 @@
+import { DEFAULT_CHAT_MODEL } from '../shared/chat-models.mjs';
 import { createImageModelSelection } from './image-models.mjs';
 import { DEFAULT_IMAGE_MODEL, SEEDREAM_MODEL } from '../shared/image-models.mjs';
 import { createChatModelSelection } from './chat-models.mjs';
@@ -86,7 +87,7 @@ function buildApplication(options, sub2apiAccount) {
   if (sub2apiAccount && (demo || integration || options.ssoEnabled || !SUB2API_STUDIO_ORIGINS.includes(sub2apiAccount.origin) ||
       ['handle', 'authenticate', 'authorizeSession', 'logout', 'close'].some(key => typeof sub2apiAccount[key] !== 'function'))) throw new Error('Invalid mixed Sub2API account configuration');
   const gateway = options.gateway || createGateway(process.env.GATEWAY_BASE_URL || 'http://127.0.0.1:8080', process.env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL, demo);
-  const chatModel = options.chatModel || process.env.CHAT_MODEL || 'gpt-6-luna';
+  const chatModel = options.chatModel || process.env.CHAT_MODEL || DEFAULT_CHAT_MODEL;
   const chatSelection = createChatModelSelection(chatModel, options.chatModels ?? (process.env.CHAT_MODELS ? process.env.CHAT_MODELS.split(',').map(value => value.trim()).filter(Boolean) : undefined));
   const chatModels = chatSelection.models;
   const imageSelection = createImageModelSelection(gateway.model, options.imageModels ?? (process.env.IMAGE_MODELS ? process.env.IMAGE_MODELS.split(',').map(value => value.trim()).filter(Boolean) : undefined),

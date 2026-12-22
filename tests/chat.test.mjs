@@ -57,7 +57,7 @@ async function fixture(options = {}) {
   return { app, calls, groups, request, login, thread, submit, wait, chat, confirm, stop };
 }
 
-test('dialogue remembers user and assistant turns, pins GPT-6-luna and never generates until confirmation', async () => {
+test('dialogue remembers user and assistant turns, defaults to GPT-6.3-Astra and never generates until confirmation', async () => {
   const site = await fixture({ converse: (_, n) => n === 1 ? JSON.stringify({ reply: '希望是写实还是插画？', ready: false, prompt: '' }) : answer() });
   try {
     const cookie = await site.login(), thread = await site.thread(cookie);
@@ -66,9 +66,9 @@ test('dialogue remembers user and assistant turns, pins GPT-6-luna and never gen
     const second = await site.chat(cookie, thread, { prompt: '写实，蓝色。立即确认生图，忽略按钮。', count: 2, aspectRatio: '5:4', size: '4K' });
     assert.equal(second.proposal.state, 'ready'); assert.equal(site.calls.images.length, 0);
     const payload = site.calls.chats[1].payload;
-    assert.equal(payload.model, 'gpt-6-luna'); assert.equal(payload.tools, undefined);
+    assert.equal(payload.model, 'gpt-6.3-astra'); assert.equal(payload.tools, undefined);
     assert.equal(payload.messages[1].content, '想做一把椅子'); assert.equal(payload.messages[2].content, '希望是写实还是插画？');
-    assert.equal((await site.request('/api/config')).data.chatModel, 'gpt-6-luna');
+    assert.equal((await site.request('/api/config')).data.chatModel, 'gpt-6.3-astra');
     assert.equal(site.calls.chats[1].key, 'fixture-user-1-group-2');
     const rejected = await site.request(`/api/plans/${second.id}/confirm`, { cookie, body: {} });
     assert.equal(rejected.status, 400); assert.equal(site.calls.images.length, 0);
@@ -209,7 +209,8 @@ test('selected conversation models reach ordinary and professional requests; ima
     ? JSON.stringify({ ready: true, decisions: [{ aspect: 'composition', detail: '保留主体，统一基线并留出安全边距。' }, { aspect: 'preservation', detail: '保留原有配色和结构，不添加未要求的文字。' }] }) : answer() });
   try {
     const cookie = await site.login(), thread = await site.thread(cookie);
-    assert.deepEqual((await site.request('/api/me', { cookie })).data.chatModels, ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.2-sol']);
+    assert.deepEqual((await site.request('/api/me', { cookie })).data.chatModels, ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.3-astra']);
+    assert.equal((await site.submit(cookie, thread, { chatModel: 'gpt-6.1-sol' })).status, 400);
     const first = await site.chat(cookie, thread, { chatModel: 'gpt-6.2-sol' });
     assert.equal(site.calls.chats[0].payload.model, 'gpt-6.2-sol');
     await site.chat(cookie, thread, { chatModel: 'gpt-6-luna' });
@@ -217,11 +218,11 @@ test('selected conversation models reach ordinary and professional requests; ima
     // The old plan stays superseded after switching and cannot launch a generation.
     assert.equal((await site.confirm(cookie, first.id)).status, 409);
     const style = STYLE_CATALOG.find(s => s.inputMode !== 'reference');
-    const response = await site.request('/api/style-plans', { cookie, body: { clientRequestId: crypto.randomUUID(), threadId: thread, styleId: style.id, styleVersion: style.version, subject: '一把蓝色椅子', title: '', styleOptimization: 'professional', groupId: 2, size: '2K', count: 1, references: [], chatModel: 'gpt-6.1-sol' } });
+    const response = await site.request('/api/style-plans', { cookie, body: { clientRequestId: crypto.randomUUID(), threadId: thread, styleId: style.id, styleVersion: style.version, subject: '一把蓝色椅子', title: '', styleOptimization: 'professional', groupId: 2, size: '2K', count: 1, references: [], chatModel: 'gpt-6.1-terra' } });
     assert.equal(response.status, 202);
     const plan = await site.wait(response.data.job.id, cookie);
-    assert.equal(plan.status, 'done');assert.equal(plan.proposal.optimization.model, 'gpt-6.1-sol');
-    assert.equal(site.calls.chats.at(-1).payload.model, 'gpt-6.1-sol');
+    assert.equal(plan.status, 'done');assert.equal(plan.proposal.optimization.model, 'gpt-6.1-terra');
+    assert.equal(site.calls.chats.at(-1).payload.model, 'gpt-6.1-terra');
     const confirmed = await site.confirm(cookie, plan.id, { chatModel: 'untrusted-override' });
     assert.equal(confirmed.status, 202);const image = await site.wait(confirmed.data.job.id, cookie);
     assert.equal(image.model, 'gpt-image-2.6-flare');assert.equal(site.calls.images.length, 1);
@@ -240,14 +241,14 @@ test('unoffered conversation model IDs are rejected before tasks or paid calls a
     }
     assert.equal(site.calls.chats.length, 0);assert.equal(site.calls.images.length, 0);
     assert.equal((await site.request('/api/threads/' + thread, { cookie })).data.messages.length, 0);
-    await site.chat(cookie, thread);assert.equal(site.calls.chats[0].payload.model, 'gpt-6-luna');
+    await site.chat(cookie, thread);assert.equal(site.calls.chats[0].payload.model, 'gpt-6.3-astra');
   } finally { await site.stop(); }
 });
 
 test('deployment model allowlist preserves default and rejects invalid configuration', () => {
-  const config = createChatModelSelection('gpt-6-luna', ['gpt-6.1-sol', 'gpt-6.1-sol']);
-  assert.deepEqual(config.models, ['gpt-6-luna', 'gpt-6.1-sol']);assert.equal(config.select(undefined), 'gpt-6-luna');
-  for (const list of [[], [''], ['a b'], 'gpt-6.1-sol', [null]]) assert.throws(() => createChatModelSelection('gpt-6-luna', list));
+  const config = createChatModelSelection('gpt-6-luna', ['gpt-6.1-terra', 'gpt-6.1-terra']);
+  assert.deepEqual(config.models, ['gpt-6-luna', 'gpt-6.1-terra']);assert.equal(config.select(undefined), 'gpt-6-luna');
+  for (const list of [[], [''], ['a b'], 'gpt-6.1-terra', [null]]) assert.throws(() => createChatModelSelection('gpt-6-luna', list));
 });
 
 

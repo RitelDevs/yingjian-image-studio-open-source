@@ -16,7 +16,7 @@
 | `IMAGE_MODEL` | 请求省略生图模型时的默认值，默认为 `gpt-image-2.6-flare` |
 | `IMAGE_MODELS` | 逗号分隔的站点生图模型列表，默认提供 Flare 和 Sunburst |
 | `SEEDREAM_GROUP_ID` | 可选的 Seedream 5.5 专用分组 ID，正整数，留空关闭 |
-| `CHAT_MODEL` | 对话/编辑/专业优化模型别名，默认 `gpt-6-luna` |
+| `CHAT_MODEL` | 对话/编辑/专业优化模型别名，默认 `gpt-6.3-astra` |
 | `PUBLIC_ORIGINS` | 可选，逗号分隔的本站可信 HTTPS 域名；配置后按 Host 严格匹配 |
 | `PUBLIC_ORIGIN` | 本站准确 HTTPS Origin，用于安全 Cookie 和来源校验 |
 | `JOB_CONCURRENCY` | 服务端任务并发，范围 1–10；多余任务排队 |
@@ -120,7 +120,7 @@ Turnstile 配置仍取自 Sub2API；本站转交单次验证证明，并区分�
 
 ## 对话模型选择
 
-`CHAT_MODEL` 设置默认值；`CHAT_MODELS` 可用逗号配置站点对话模型白名单。默认提供 `gpt-6-luna`、`gpt-6.1-sol` 和 `gpt-6.2-sol`，默认模型始终保留。它是站点允许提交的模型列表，实际可用性及价格由用户所选中转分组决定，不自动探测或发起收费请求。
+`CHAT_MODEL` 设置默认值；`CHAT_MODELS` 可用逗号配置站点对话模型白名单。默认提供 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol` 和 `gpt-6.3-astra`，默认模型始终保留。它是站点允许提交的模型列表，实际可用性及价格由用户所选中转分组决定，不自动探测或发起收费请求。
 
 `/api/config`、`/api/me` 返回 `chatModels`。`POST /api/chat` 和 `POST /api/style-plans` 可传 `chatModel`，缺省沿用默认值，非白名单值在创建任务和调用模型前拒绝。普通对话任务model与专业优化snapshot.model均固定保存本次选择，修改选择不改变已提交任务和待确认方案；生图仍使用IMAGE_MODEL。直接套用不调用对话模型。
 

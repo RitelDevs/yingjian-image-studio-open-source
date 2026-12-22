@@ -88,7 +88,7 @@ test('editor returns validated commands bound to the submitted image/version and
     assert.equal(result.status, 'done'); assert.equal(result.documentId, body.documentId); assert.equal(result.baseRevision, 5);
     assert.deepEqual(result.operations, [{ type: 'setAdjustments', values: { brightness: 12 } }]);
     assert.equal(site.calls.images.length, 0); assert.equal(site.calls.chats.length, 1);
-    const call = site.calls.chats[0]; assert.equal(call.key, 'fixture-user-1-group-2'); assert.equal(call.payload.model, 'gpt-6-luna');
+    const call = site.calls.chats[0]; assert.equal(call.key, 'fixture-user-1-group-2'); assert.equal(call.payload.model, 'gpt-6.3-astra');
     assert.deepEqual(call.context, { purpose: 'editor' }); assert.equal(call.payload.tools, undefined);
     assert.equal(call.payload.messages.at(-1).content[1].image_url.url, body.previewDataUrl);
     const current = JSON.parse(call.payload.messages.at(-1).content[0].text);

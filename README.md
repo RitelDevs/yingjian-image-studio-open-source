@@ -24,7 +24,7 @@ Ritel.SI Visora是可自行部署的图片创作网站：在同一处完成想�
 
 如需启用 **Seedream 5.5**，在服务端将 `SEEDREAM_GROUP_ID` 设为对应的专用生图分组 ID。留空时关闭。登录后，只有能访问该分组的用户切换到该组时才会看到 Seedream。支持单张 1K 或 2K 正方形直出文生图。普通分组保留原有 GPT 选项。[接入与限制](docs/API_AND_ACCOUNTS.md#seedream-55)
 
-对话模型可选 `gpt-6-luna`、`gpt-6.1-sol` 和 `gpt-6.2-sol`，默认 `gpt-6-luna`。
+对话模型可选 `gpt-6-luna`、`gpt-6.1-terra`、`gpt-6.2-sol` 和 `gpt-6.3-astra`，默认 `gpt-6.3-astra`。
 
 当前工作台输出仍为静态图片，尚未接入 2.6 的 GIF 输出参数和动画保存流程。
 
@@ -51,7 +51,8 @@ GATEWAY_BASE_URL=https://gateway.example.com
 PUBLIC_ORIGIN=https://images.example.com
 IMAGE_MODEL=gpt-image-2.6-flare
 IMAGE_MODELS=gpt-image-2.6-flare,gpt-image-2.6-sunburst
-CHAT_MODEL=gpt-6-luna
+CHAT_MODEL=gpt-6.3-astra
+CHAT_MODELS=gpt-6-luna,gpt-6.1-terra,gpt-6.2-sol,gpt-6.3-astra
 JOB_CONCURRENCY=10
 DEMO_MODE=0
 ```
