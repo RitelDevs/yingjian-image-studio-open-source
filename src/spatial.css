@@ -212,9 +212,6 @@ a.login-button, a.login-button:is(:hover, :focus, :focus-visible, :active),
 .custom-ratio input[aria-invalid=true] { border-color: #a65543; }
 .custom-ratio button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 .custom-ratio button:hover { background: var(--blue-pale); }
-.geometry-preview { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
-.geometry-outline { display: block; width: auto; height: 20px; max-width: 48px; border: 1px solid var(--blue-strong); border-radius: 3px; background: #b8ddf433; }
-.geometry-help { flex: 0 0 auto; font-size: 12px; line-height: 1.7; color: var(--muted); white-space: nowrap; }
 .geometry-error { margin: 8px 0 0; font-size: 12px; line-height: 1.7; color: #923e2d; }
 .composer-toolbar, .composer-options { display: flex; align-items: center; }
 .composer-toolbar { --control-height: 30px; justify-content: space-between; gap: 16px; padding-top: 6px; border-top: 1px solid var(--line); }
@@ -240,8 +237,6 @@ a.login-button, a.login-button:is(:hover, :focus, :focus-visible, :active),
 .composer-ref button { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: white; }
 .composer-ref button svg { width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: #203449d9; }
 .ref-label { align-self: center; color: var(--muted); font-size: 12px; }
-.composer-bottom { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; padding-inline: 4px; color: var(--muted); font-size: 12px; }
-.composer-bottom > span:last-child { margin-left: auto; font-size: 12px; }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 8px 8px 8px 16px; border: 1px solid #ffffffb3; border-radius: 16px; background: #edf6fdee; color: #355875; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .notice .icon-button { width: 44px; height: 44px; }
 .lightbox { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 24px; background: #132537e8; backdrop-filter: blur(12px); }
@@ -296,8 +291,6 @@ a.login-button, a.login-button:is(:hover, :focus, :focus-visible, :active),
   .composer-wrap { padding-top: 12px; padding-bottom: 12px; }
   .composer { padding: 12px; border-radius: 20px; }
   .composer textarea { min-height: 64px; }
-  .composer-hint { display: none; }
-  .composer-bottom { margin-top: 12px; }
   .login-main { display: block; width: min(100% - 32px, 480px); min-height: 0; padding-block: 40px; }
   .login-preview { display: none; }
   .login-form-column { padding: 32px 24px; border-radius: 28px; }
@@ -342,7 +335,7 @@ a.login-button, a.login-button:is(:hover, :focus, :focus-visible, :active),
 .confirmation-actions { --control-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
 .confirmation-request .turn-settings { margin-left: 0; }
 .confirmation-request .send-button { width: auto; margin-left: auto; }
-@media (max-width: 700px) { .confirmation-actions { --control-height: 44px; } .composer-bottom { flex-wrap: wrap; } .composer-bottom > span:last-child { font-size: 12px; } }
+@media (max-width: 700px) { .confirmation-actions { --control-height: 44px; } }
 
 /* File drag feedback is an overlay: the composer keeps its existing dimensions. */
 .composer { position: relative; --drop-ease-out: var(--ease-out); }

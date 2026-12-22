@@ -14,15 +14,12 @@ const ratioOptions = [
 ];
 
 export default function ImageGeometry({ draft, onChange, children }) {
+  if (draft.imageModel === SEEDREAM_MODEL) {
+    return <div className="geometry-controls"><div className="geometry-fields">{children}</div></div>;
+  }
   let geometry, error;
   try { geometry = resolveImageGeometry(draft.size, draftAspectRatio(draft), draftPixelSize(draft)); }
   catch (issue) { error = issue.message; }
-  if (draft.imageModel === SEEDREAM_MODEL) {
-    return <div className="geometry-controls"><div className="geometry-fields">
-      {children}
-      <div className="geometry-preview">正方形 · {geometry.width} × {geometry.height}</div>
-    </div></div>;
-  }
   const paper = Boolean(PAPER_SIZES[draft.size]), pixels = draft.size === 'custom';
   const custom = !paper && !pixels && draft.aspectRatio === 'custom';
   const detected = (draft.background || 'auto') === 'auto' && resolveImageBackground('auto', draft.prompt) === 'transparent';
@@ -35,15 +32,12 @@ export default function ImageGeometry({ draft, onChange, children }) {
       {children}
       <OptionPicker label="背景" className="background-select" value={draft.background || 'auto'} options={backgrounds} onChange={background => onChange({ background })} />
       {custom && <div className="custom-ratio" role="group" aria-label="自定义宽高比">
-        <label><span>宽</span><input aria-label="比例宽" aria-invalid={Boolean(error)} aria-describedby={error ? 'ratio-help ratio-error' : 'ratio-help'} type="number" min="1" max="10000" step="1" inputMode="numeric" value={draft.ratioWidth} onChange={event => onChange({ ratioWidth: event.target.value })} /></label>
+        <label><span>宽</span><input aria-label="比例宽" aria-invalid={Boolean(error)} aria-describedby={error ? 'ratio-error' : undefined} type="number" min="1" max="10000" step="1" inputMode="numeric" value={draft.ratioWidth} onChange={event => onChange({ ratioWidth: event.target.value })} /></label>
         <span aria-hidden="true">:</span>
-        <label><span>高</span><input aria-label="比例高" aria-invalid={Boolean(error)} aria-describedby={error ? 'ratio-help ratio-error' : 'ratio-help'} type="number" min="1" max="10000" step="1" inputMode="numeric" value={draft.ratioHeight} onChange={event => onChange({ ratioHeight: event.target.value })} /></label>
+        <label><span>高</span><input aria-label="比例高" aria-invalid={Boolean(error)} aria-describedby={error ? 'ratio-error' : undefined} type="number" min="1" max="10000" step="1" inputMode="numeric" value={draft.ratioHeight} onChange={event => onChange({ ratioHeight: event.target.value })} /></label>
         <button type="button" aria-label="交换宽高比" title="交换宽高比" onClick={() => onChange({ ratioWidth: draft.ratioHeight, ratioHeight: draft.ratioWidth })}><ArrowLeftRight size={16} /></button>
       </div>}
-      {geometry?.width && <div className="geometry-preview"><span className="geometry-outline" style={{ aspectRatio: `${geometry.width} / ${geometry.height}` }} aria-hidden="true" /><span>目标 {geometry.width} × {geometry.height}</span></div>}
-      {custom && <span className="geometry-help" id="ratio-help">支持 1:3～3:1</span>}
     </div>
-    {(paper || pixels) && <p className="geometry-size-note">{paper ? '纸张以约 150 DPI 为目标，' : '宽高按 16 像素对齐，'}超出模型像素范围会等比调整，以显示的目标尺寸为准。</p>}
     {(custom || paper || pixels) && error && <p className="geometry-error" id="ratio-error" role="status">{error}</p>}
   </div>;
 }

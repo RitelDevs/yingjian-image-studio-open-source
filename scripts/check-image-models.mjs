@@ -14,6 +14,7 @@ const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(
 const choose=async label=>{await page.locator('.composer .image-model-select .picker-trigger').click();await page.getByRole('option',{name:label,exact:true}).click();};
 try {
  await page.goto(f.base,{waitUntil:'networkidle'});
+ assert.equal(await page.locator('.composer-mode-hint, .composer-bottom, .creation-shortcuts small, .composer-style-hint').count(),0);
  await page.locator('.composer .image-model-select').getByText('GPT 2.6 Sunburst',{exact:true}).waitFor();
  await page.locator('.composer .image-model-select .picker-trigger').click();
  for(const label of ['GPT 2.6 Flare','GPT 2.6 Sunburst']) await page.getByRole('option',{name:label,exact:true}).waitFor();

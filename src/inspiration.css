@@ -1,10 +1,9 @@
 .inspiration-home { width: 100%; }
 .creation-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.creation-shortcuts > button { display: flex; align-items: center; gap: 16px; min-width: 0; min-height: 88px; padding: 20px; border: 1px solid var(--glass-edge); border-radius: 20px; background: #ffffff33; color: var(--ink); text-align: left; }
+.creation-shortcuts > button { display: flex; align-items: center; gap: 16px; min-width: 0; min-height: 72px; padding: 14px 20px; border: 1px solid var(--glass-edge); border-radius: 20px; background: #ffffff33; color: var(--ink); text-align: left; }
 .creation-shortcuts > button:hover { background: #ffffff99; transform: translateY(-2px); box-shadow: 0 8px 24px #2345680d; }
 .shortcut-icon { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border-radius: 13px; color: var(--blue-strong); background: #ffffff80; }
 .creation-shortcuts strong { display: block; font-size: 15px; line-height: 1.5; font-weight: 600; }
-.creation-shortcuts small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .creation-shortcuts > button > svg:last-child { flex: 0 0 18px; margin-left: auto; color: var(--muted); }
 .style-starters { display: flex; align-items: center; gap: 16px; margin-top: 20px; }
 .style-starters > span { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
@@ -21,10 +20,9 @@
 }
 @container studio (max-width: 560px) {
   .creation-shortcuts { gap: 12px; }
-  .creation-shortcuts > button { min-height: 76px; padding: 12px; border-radius: 16px; }
+  .creation-shortcuts > button { min-height: 52px; padding: 12px; justify-content: center; border-radius: 16px; }
   .shortcut-icon { display: none; }
   .creation-shortcuts strong { font-size: 14px; }
-  .creation-shortcuts small { font-size: 11px; }
   .style-starters { gap: 8px; }
   .style-starters > div { gap: 8px; }
   .style-starters button { padding-inline: 10px; gap: 4px; }

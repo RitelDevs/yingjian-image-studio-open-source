@@ -14,8 +14,6 @@
 .composer-mode-surface { position:absolute;top:0;left:0;z-index:0;pointer-events:none;border-radius:9px;background:#ffffffd9;box-shadow:0 1px 4px #2444650f;transition:transform 250ms var(--ease-in-out); }
 .composer-mode-surface[hidden] { display:none; }
 @media(prefers-reduced-motion:reduce){.composer-mode-surface{transition:none}}
-.composer-mode-hint,.geometry-size-note { color: #60788d; font-size: 11px; line-height: 1.6; }
-.geometry-size-note { margin: 5px 0; }
 .paper-size-info { display: inline-flex; align-items: center; gap: 6px; color: #536a80; font-size: 12px; }
 
 .custom-pixels { gap: 6px; flex-wrap: wrap; }

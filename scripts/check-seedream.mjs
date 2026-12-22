@@ -33,6 +33,8 @@ try {
   assert.equal(await button('生图模型').innerText(), 'Seedream 5.5');
   assert.equal(await button('尺寸').innerText(), '2K');
   assert.equal(await button('会话模式').count(), 0);
+  assert.equal(await page.locator('.composer-mode, .composer-bottom, .creation-shortcuts small, .geometry-preview, .composer-style-hint').count(), 0);
+  assert.doesNotMatch(await page.locator('.composer-wrap').innerText(), /直出文生图|正方形|每次 1 张|点击生成即提交/);
   assert.equal(await page.getByText('从参考图开始').count(), 0);
   await page.getByText('从文字开始').click();
   assert.ok(await input.evaluate(node => document.activeElement === node));
