@@ -6,7 +6,7 @@ import { createKeyProvider } from './editor/keys.mjs';
 import { authorizeBoundSession, liveSession } from './editor/session.mjs';
 import { runStyleOptimization } from './style-optimizer.mjs';
 
-export function createQueue(store, gateway, concurrency = 2, ensureKey, { authorizeSession } = {}) {
+export function createQueue(store, gateway, concurrency = 2, ensureKey, { authorizeSession, checkImageGroup } = {}) {
   if (authorizeSession !== undefined && typeof authorizeSession !== 'function') throw new TypeError('Queue authorization must be a server function');
   ensureKey ??= createKeyProvider(store, gateway, { authorizeSession });
   const pending = [];
@@ -53,6 +53,7 @@ export function createQueue(store, gateway, concurrency = 2, ensureKey, { author
         store.setReferences(id, effectiveReferences);
       }
       if (authorizeSession) session = await authorizeBoundSession(store, authorizeSession, job.sessionHash, userId);
+      if (!chat) await checkImageGroup?.(session, groupId, current.model);
       const key = await ensureKey(session, groupId);
       const references = effectiveReferences.map((mediaId) => store.media(mediaId, session.user_id));
       if (references.some((item) => !item)) throw new GatewayError('参考图已过期，请重新上传。', 400);

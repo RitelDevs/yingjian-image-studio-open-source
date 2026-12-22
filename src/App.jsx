@@ -1,5 +1,5 @@
 import PromptDisclosure from './PromptDisclosure.jsx';
-import { DEFAULT_IMAGE_MODEL, imageModelLabel, normalizeImageModelId } from '../shared/image-models.mjs';
+import { DEFAULT_IMAGE_MODEL, SEEDREAM_MODEL, SEEDREAM_SIZES, isSeedreamGroup, imageModelLabel, normalizeImageModelId } from '../shared/image-models.mjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, Check, Clock3, Copy, ImagePlus, Layers3,
@@ -26,6 +26,7 @@ import ReferenceLibrary from './ReferenceLibrary.jsx';
 import StyleOptimization from './StyleOptimization.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import TurnstileVerification from './TurnstileVerification.jsx';
+import { resolveImageBackground } from '../shared/image-background.mjs';
 import { SIZE_OPTIONS, imageSettingsForRetry, draftPixelSize, draftAspectRatio, resolveImageGeometry } from '../shared/image-geometry.mjs';
 import { STYLE_CATALOG } from '../shared/style-catalog.mjs';
 import { getStyleExample } from '../shared/style-examples.mjs';
@@ -251,15 +252,26 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   const imageOptions = useMemo(() => initial.imageModels?.length ? initial.imageModels : [{ id: initial.model || DEFAULT_IMAGE_MODEL, label: imageModelLabel(initial.model || DEFAULT_IMAGE_MODEL) }], [initial.imageModels, initial.model]);
   const imageModels = useMemo(() => imageOptions.map(item => item.id), [imageOptions]);
   const defaultImageModel = imageModels.includes('gpt-image-2.6-sunburst') ? 'gpt-image-2.6-sunburst' : initial.model || DEFAULT_IMAGE_MODEL;
-  const conversations = useConversations({ call, userId: user.id, defaultGroupId: initial.groups[0]?.id ?? null, defaultChatModel: initial.chatModel || 'gpt-6-luna', chatModels, defaultImageModel, imageModels, fileToDataUrl });
+  const seedreamGroupId = groups.find(isSeedreamGroup)?.id;
+  const standardGroups = useMemo(() => groups.filter(group => !isSeedreamGroup(group)), [groups]);
+  const conversations = useConversations({ call, userId: user.id, seedreamGroupId, defaultGroupId: standardGroups[0]?.id ?? seedreamGroupId ?? null, defaultChatModel: initial.chatModel || 'gpt-6-luna', chatModels, defaultImageModel, imageModels, fileToDataUrl });
   const { threads, activeId, messages, draft, sending, creating, notice, loading, loadError,
     choose, create, remove, rename, attachEditorReference, submit, prepareStylePlan, selectStyle, retryStyleCancellation, styleCancellationPending, confirmPlan, confirming, editDraft, setNotice, addFiles, removeRef, replaceRefs, reloadThread } = conversations;
   const { prompt, refs, size, count, groupId } = draft;
+  const selectedGroup = groups.find(group => group.id === groupId);
+  const seedream = draft.imageModel === SEEDREAM_MODEL;
+  const currentOptions = selectedGroup?.imageModels ?? imageOptions;
   const direct = draft.generationMode === 'direct';
   const chosenStyle = STYLE_CATALOG.find(style => style.id === draft.selectedStyle?.id && style.version === draft.selectedStyle?.version);
   const chosenExample = chosenStyle && getStyleExample(chosenStyle);
   let geometryValid = true; try { resolveImageGeometry(size, draftAspectRatio(draft), draftPixelSize(draft)); } catch { geometryValid = false; }
-  const canSubmit = Boolean(geometryValid && groupId && !sending && !styleCancellationPending && (chosenStyle?.inputMode === 'reference' ? refs.length : prompt.trim()) && (!chosenStyle || prompt.trim().length <= 1200));
+  const modelWarning = !selectedGroup || !currentOptions.some(item => item.id === draft.imageModel)
+    ? '请选择当前可用的生图分组。'
+    : seedream && (refs.length || chosenStyle?.inputMode === 'reference')
+      ? 'Seedream 5.5 只支持文生图，请移除参考图和需要参考图的风格，或切换分组。'
+      : seedream && resolveImageBackground('auto', prompt) === 'transparent'
+        ? 'Seedream 5.5 暂不支持透明背景，请修改描述或切换分组。' : '';
+  const canSubmit = Boolean(!modelWarning && geometryValid && groupId && !sending && !styleCancellationPending && (chosenStyle?.inputMode === 'reference' ? refs.length : prompt.trim()) && (!chosenStyle || prompt.trim().length <= 1200));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [detailImage, setDetailImage] = useState(null);
   const [editorOpen, setEditorOpen] = useState(location.hash === '#editor');
@@ -412,6 +424,7 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
     requestAnimationFrame(() => textInput.current?.focus({ preventScroll: true }));
   }
   async function submitComposer() {
+    if (modelWarning) return;
     if (!chosenStyle || direct) return submit();
     if (chosenStyle.inputMode === 'reference' && !refs.length) { setNotice('这个风格需要参考图，请先上传图片。'); return; }
     if (prompt.trim().length > 1200) { setNotice('使用风格时描述最多 1200 字，请缩短内容或移除风格标签。'); return; }
@@ -431,7 +444,11 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   const fileInput = useRef(null);
   const textInput = useRef(null);
   const composerRef = useRef(null);
-  const drop = useReferenceDrop({ targetRef: marketOpen ? marketDropRef : composerRef, onFiles: addFiles, onNotice: message => setNotice(marketOpen && message === '请把图片拖到下方输入框内。' ? '请先打开一种风格，再把图片拖到详情中的参考图区。' : message), referenceCount: refs.length, scope: `${activeId || 'new'}:${marketOpen ? 'market' : 'chat'}`, inputRef: marketOpen ? marketSubjectRef : textInput });
+  const acceptReferences = seedream ? () => {
+    setNotice('Seedream 5.5 暂不支持参考图，请切换分组。');
+    return 0;
+  } : addFiles;
+  const drop = useReferenceDrop({ targetRef: marketOpen ? marketDropRef : composerRef, onFiles: acceptReferences, onNotice: message => setNotice(marketOpen && message === '请把图片拖到下方输入框内。' ? '请先打开一种风格，再把图片拖到详情中的参考图区。' : message), referenceCount: refs.length, scope: `${activeId || 'new'}:${marketOpen ? 'market' : 'chat'}`, inputRef: marketOpen ? marketSubjectRef : textInput });
   const dropTitle = drop.state === 'full' ? '参考图已满' : drop.state === 'unsupported' ? '暂不支持这个文件' : '松开，添加参考图';
   const dropHint = drop.state === 'full' ? '最多 4 张，移除一张后再拖入' : 'PNG、JPEG、WebP · 单张不超过 8 MB';
   const isEmpty = !messages.length && !loading && !loadError;
@@ -454,6 +471,7 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   }, [call, accountOrigin, sessionBlocked, initial.user.id, onLogout]);
   function updatePrompt(value) { editDraft({ prompt: value }); }
   function useImage(image) {
+    if (seedream) { setNotice('使用参考图前，请先切换到支持参考图的分组。'); return; }
     replaceRefs([{ mediaId: image.id, objectUrl: image.url, name: '上一张作品' }]);
     editDraft({ useContext: true, contextParentId: image.sourceMessageId });
     textInput.current?.focus();
@@ -461,9 +479,17 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   function retry(item) {
     const wasDirect = item.context?.generationMode === 'direct';
     const retryModel = normalizeImageModelId(item.model);
+    if (retryModel === SEEDREAM_MODEL && (!seedreamGroupId || item.groupId !== seedreamGroupId)) {
+      setNotice('原 Seedream 分组已不可用，无法载入这次生成设置。');
+      return;
+    }
+    if (seedream && retryModel !== SEEDREAM_MODEL) {
+      setNotice('请先切换到支持原模型的分组，再重新生成。');
+      return;
+    }
     if (wasDirect) selectStyle(STYLE_CATALOG.find(style => style.id === item.context?.style?.id && style.version === item.context.style.version) || null);
     replaceRefs(item.referenceIds.map((id) => ({ mediaId: id, objectUrl: `/api/media/${id}`, name: '参考图' })), wasDirect ? (item.context.styleSubject ?? item.context.userPrompt ?? item.prompt) : item.prompt);
-    editDraft({ ...imageSettingsForRetry(item), background: item.context?.background || 'auto', ...(wasDirect ? { generationMode:'direct', styleTitle: item.context.styleTitle || '' } : {}), ...(imageModels.includes(retryModel) ? { imageModel: retryModel } : {}), useContext: item.context?.enabled === true, contextParentId: item.context?.parentId ?? null });
+    editDraft({ ...imageSettingsForRetry(item), background: item.context?.background || 'auto', ...(wasDirect ? { generationMode:'direct', styleTitle: item.context.styleTitle || '' } : {}), ...(retryModel === SEEDREAM_MODEL ? { groupId: seedreamGroupId } : imageModels.includes(retryModel) ? { imageModel: retryModel } : {}), useContext: item.context?.enabled === true, contextParentId: item.context?.parentId ?? null });
     textInput.current?.focus();
   }
   async function logout() {
@@ -482,21 +508,21 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
   }, [call, user.id]);
   async function copy(value) { await navigator.clipboard.writeText(value).then(() => setNotice('已复制提示词')).catch(() => setNotice('复制失败')); }
   return <StudioApiContext.Provider value={api}><div className={`workspace${editorOpen ? ' ed-is-open' : ''}${adminOpen ? ' admin-is-open' : ''}`} inert={sessionBlocked ? true : undefined}>
-    <Sidebar threads={threads} activeId={activeId} choose={chooseThread} create={createThread} remove={remove} rename={rename} user={user} onLogout={logout} open={sidebarOpen} setOpen={setSidebarOpen} busy={creating || logoutBusy || sessionBlocked} accountOrigin={accountOrigin} onOpenMarket={openMarket} marketOpen={marketOpen} libraryOpen={libraryOpen} onOpenLibrary={initial.features?.referenceLibrary ? openLibrary : undefined} onOpenEditor={() => openEditor()} editorOpen={editorOpen} adminOpen={adminOpen} onOpenAdmin={isAdmin ? openAdmin : undefined} />
+    <Sidebar threads={threads} activeId={activeId} choose={chooseThread} create={createThread} remove={remove} rename={rename} user={user} onLogout={logout} open={sidebarOpen} setOpen={setSidebarOpen} busy={creating || logoutBusy || sessionBlocked} accountOrigin={accountOrigin} onOpenMarket={openMarket} marketOpen={marketOpen} libraryOpen={libraryOpen} onOpenLibrary={!seedream && initial.features?.referenceLibrary ? openLibrary : undefined} onOpenEditor={() => openEditor()} editorOpen={editorOpen} adminOpen={adminOpen} onOpenAdmin={isAdmin ? openAdmin : undefined} />
     <div className="workspace-main">
       <a className="skip-link" href="#main-content">跳转到创作对话</a>
       <header className="topbar"><div className="topbar-left"><button className="icon-button menu-toggle" title="打开创作列表" aria-label="打开创作列表" onClick={() => setSidebarOpen(true)}><Menu size={21} /></button><div className="breadcrumb"><span>创作空间</span><span className="breadcrumb-slash">/</span><strong>{adminOpen ? '管理后台' : editorOpen ? '图片编辑台' : libraryOpen ? '参考图库' : marketOpen ? '风格市场' : threads.find((item) => item.id === activeId)?.title || '新的创作'}</strong></div></div><div className="topbar-right"><button className="ed-open-top" onClick={() => openEditor()}><SlidersHorizontal size={16} /><span>图片编辑台</span></button><span className="model-chip"><span className="model-dot" /> {imageModelLabel(draft.imageModel)}</span><button type="button" className="balance balance-trigger" title={initial.demo || initial.integration ? '预览账户不支持充值' : '查看余额与充值'} aria-haspopup="dialog" onClick={() => setBillingOpen(true)} disabled={Boolean(initial.demo || initial.integration)}><Wallet size={16} /> 余额 <strong>{Number(user.balance || 0).toFixed(2)}</strong></button></div></header>
       {initial.demo && <div className="demo-strip">本地预览 · 图片和余额为示例，不调用中转</div>}
       {initial.integration && <div className="demo-strip integration-strip">管理员真实联调 · 按中转价格扣费 · 本轮最多 {initial.integration.maxJobs} 个单图请求</div>}
       <div className={`workspace-stage${adminOpen ? ' is-admin' : editorOpen ? ' is-editor' : marketOpen ? ' is-market' : libraryOpen ? ' is-library' : isEmpty ? ' is-empty' : ''}`}>
-    {editorVisited && <ImageEditor key={user.id} user={user} groups={groups} defaultGroupId={groupId} demo={initial.demo} active={editorOpen} source={editorSource} onBack={closeEditor} onReturnReference={returnEditorReference} />}
+    {editorVisited && <ImageEditor key={user.id} user={user} groups={standardGroups} defaultGroupId={seedream ? standardGroups[0]?.id : groupId} demo={initial.demo} active={editorOpen} source={editorSource} onBack={closeEditor} onReturnReference={returnEditorReference} />}
     {adminOpen ? <AdminDashboard call={call} onForbidden={setIsAdmin} /> : <>
-      {!editorOpen && (libraryOpen ? <ReferenceLibrary key={librarySelectionKey} onBack={() => backToCreation(false)} onImport={importLibraryFiles} existingCount={refs.length} blocked={sending || sessionBlocked} selection={librarySelection} onSelectionChange={changeLibrarySelection} /> : marketOpen ? <StyleMarket optimizationAvailable={initial.features?.styleOptimization === true} demo={initial.demo} onChooseStyle={chooseMarketStyle} draft={draft} groups={groups} prepareStylePlan={prepareMarketPlan} onBack={backToCreation} onPrepared={() => {}} addFiles={addFiles} removeRef={removeRef} notice={notice} onClearNotice={() => setNotice('')} referenceDropRef={marketDropRef} subjectInputRef={marketSubjectRef} dropState={drop.state} blocked={sending || messages.some(turn => turn.kind === 'chat' && ['queued', 'running'].includes(turn.status))} /> : <>
+      {!editorOpen && (libraryOpen ? <ReferenceLibrary key={librarySelectionKey} onBack={() => backToCreation(false)} onImport={importLibraryFiles} existingCount={refs.length} blocked={sending || sessionBlocked} selection={librarySelection} onSelectionChange={changeLibrarySelection} /> : marketOpen ? <StyleMarket optimizationAvailable={initial.features?.styleOptimization === true} demo={initial.demo} onChooseStyle={chooseMarketStyle} draft={draft} groups={standardGroups} prepareStylePlan={prepareMarketPlan} onBack={backToCreation} onPrepared={() => {}} addFiles={addFiles} removeRef={removeRef} notice={notice} onClearNotice={() => setNotice('')} referenceDropRef={marketDropRef} subjectInputRef={marketSubjectRef} dropState={drop.state} blocked={sending || messages.some(turn => turn.kind === 'chat' && ['queued', 'running'].includes(turn.status))} /> : <>
       <main className="conversation" id="main-content" aria-label="创作对话" aria-busy={loading}>
         <div className="conversation-inner">
           {loading && <div className="thread-load-state" role="status"><LoaderCircle className="spin" size={20} /><span>正在加载创作记录…</span></div>}
           {loadError && <div className="thread-load-error" role="status"><span>{loadError}</span><button onClick={reloadThread}>重新加载会话</button></div>}
-          {isEmpty ? <Inspiration onFocus={() => textInput.current?.focus({ preventScroll: true })} onUpload={() => fileInput.current?.click()} onOpenMarket={openMarket} /> : messages.map((item) => <Message key={item.id} item={item} onEditImage={openEditor} onUseImage={useImage} onRetry={retry} onCopy={copy} onOpenImage={setDetailImage} onConfirm={confirmPlan} onUseTemplate={chosenStyle?.id === item.context?.styleOptimization?.style?.id ? () => { const original = item.context.styleOptimization.styleInput; editDraft({ styleOptimization: 'template', ...(!prompt.trim() ? { prompt: original?.subject || item.prompt, styleTitle: original?.title || '' } : {}), ...(!refs.length && item.referenceIds?.length ? { refs: item.referenceIds.map((id, index) => ({ mediaId: id, objectUrl: `/api/media/${id}`, name: `参考图-${index + 1}` })) } : {}) }); setNotice('已切换为直接套用。点击“发送”整理方案，确认后才生图；不会再次请求专业优化模型。'); requestAnimationFrame(() => textInput.current?.focus({ preventScroll: true })); } : undefined} confirming={Boolean(confirming[item.id])} blocked={sending || styleCancellationPending || messages.some(turn => turn.kind === 'chat' && ['queued', 'running'].includes(turn.status))} groupName={groups.find(group => group.id === item.groupId)?.name} />)}
+          {isEmpty ? <Inspiration onFocus={() => textInput.current?.focus({ preventScroll: true })} onUpload={seedream ? undefined : () => fileInput.current?.click()} onOpenMarket={openMarket} /> : messages.map((item) => <Message key={item.id} item={item} onEditImage={openEditor} onUseImage={useImage} onRetry={retry} onCopy={copy} onOpenImage={setDetailImage} onConfirm={confirmPlan} onUseTemplate={chosenStyle?.id === item.context?.styleOptimization?.style?.id ? () => { const original = item.context.styleOptimization.styleInput; editDraft({ styleOptimization: 'template', ...(!prompt.trim() ? { prompt: original?.subject || item.prompt, styleTitle: original?.title || '' } : {}), ...(!refs.length && item.referenceIds?.length ? { refs: item.referenceIds.map((id, index) => ({ mediaId: id, objectUrl: `/api/media/${id}`, name: `参考图-${index + 1}` })) } : {}) }); setNotice('已切换为直接套用。点击“发送”整理方案，确认后才生图；不会再次请求专业优化模型。'); requestAnimationFrame(() => textInput.current?.focus({ preventScroll: true })); } : undefined} confirming={Boolean(confirming[item.id])} blocked={sending || styleCancellationPending || messages.some(turn => turn.kind === 'chat' && ['queued', 'running'].includes(turn.status))} groupName={groups.find(group => group.id === item.groupId)?.name} />)}
           <div ref={endRef} />
         </div>
       </main>
@@ -507,7 +533,8 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
           <div className="composer-drop-overlay" aria-hidden="true"><div className="composer-drop-feedback"><span className="composer-drop-icon"><ImageUp size={24} strokeWidth={1.7} /></span><strong>{dropTitle}</strong><span>{dropHint}</span></div></div>
           <span className="sr-only" role="status" aria-live="polite">{drop.state === 'idle' ? drop.announcement : `${dropTitle}，${dropHint}`}</span>
           {refs.length > 0 && <div className="composer-refs">{refs.map((item, index) => <div className={`composer-ref${item.dropped ? ' is-dropped' : ''}`} key={item.objectUrl || item.mediaId} style={item.dropped ? { transitionDelay: `${item.dropIndex * 40}ms` } : undefined}><img src={item.objectUrl} alt={item.name} /><button title="移除参考图" aria-label="移除参考图" onClick={() => removeRef(index)}><X size={13} /></button></div>)}<span className="ref-label">参考图 {refs.length}/4</span></div>}
-          <div className="composer-mode"><div className="composer-mode-switch" role="group" aria-label="创作模式" ref={modeSurface.containerRef}><span className="composer-mode-surface" ref={modeSurface.surfaceRef} aria-hidden="true" hidden /><button type="button" aria-pressed={!direct} onClick={event => {modeSurface.selectFrom(event,'chat');editDraft({generationMode:'chat'});}}>会话模式</button><button type="button" aria-pressed={direct} onClick={event => {modeSurface.selectFrom(event,'direct');editDraft({generationMode:'direct'});}}>直出模式</button></div><span className="composer-mode-hint">{direct ? '跳过对话，点击生成后按中转计费；风格使用固定规则。' : '先聊需求，确认后才生图。'}</span></div>
+          <div className="composer-mode">{seedream ? <span className="composer-mode-hint">Seedream 5.5 · 直出文生图 · 正方形 · 每次 1 张</span> : <><div className="composer-mode-switch" role="group" aria-label="创作模式" ref={modeSurface.containerRef}><span className="composer-mode-surface" ref={modeSurface.surfaceRef} aria-hidden="true" hidden /><button type="button" aria-pressed={!direct} onClick={event => {modeSurface.selectFrom(event,'chat');editDraft({generationMode:'chat'});}}>会话模式</button><button type="button" aria-pressed={direct} onClick={event => {modeSurface.selectFrom(event,'direct');editDraft({generationMode:'direct'});}}>直出模式</button></div><span className="composer-mode-hint">{direct ? '跳过对话，点击生成后按中转计费；风格使用固定规则。' : '先聊需求，确认后才生图。'}</span></>}</div>
+          {modelWarning && <p className="composer-style-error" role="status">{modelWarning}</p>}
           <div className={`composer-text-row${chosenStyle ? ' has-style' : ''}`}>
           {chosenStyle && <span className="composer-style-chip" role="group" aria-label="当前风格">
             <button type="button" className="composer-style-name" aria-label={`更换风格：${chosenStyle.name}`} title={`当前风格：${chosenStyle.name}；点击更换`} onClick={openMarket}>
@@ -518,15 +545,15 @@ function Workspace({ initial, onLogout, accountOrigin, sessionPhase }) {
           </span>}
           <textarea ref={textInput} aria-label="画面描述" autoComplete="off" value={prompt}
             onChange={event => updatePrompt(event.target.value)}
-            onPaste={event => pasteReferenceImages(event, addFiles)}
-            placeholder={chosenStyle ? chosenStyle.inputMode === 'reference' ? '上传参考图即可，也可以补充想保留的细节…' : chosenStyle.subjectPlaceholder : refs.length ? '聊聊这张图，你希望怎么调整？' : '描述想法，或聊聊你还没确定的细节…'}
+            onPaste={event => pasteReferenceImages(event, acceptReferences)}
+            placeholder={seedream ? '描述你想生成的画面…' : chosenStyle ? chosenStyle.inputMode === 'reference' ? '上传参考图即可，也可以补充想保留的细节…' : chosenStyle.subjectPlaceholder : refs.length ? '聊聊这张图，你希望怎么调整？' : '描述想法，或聊聊你还没确定的细节…'}
             rows={2} maxLength={chosenStyle ? 1200 : 4000}
             onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submitComposer(); } }} />
           </div>
-          {chosenStyle && <p className="composer-style-hint">{chosenStyle.inputMode === 'reference' ? '上传参考图，发送后查看方案；点 × 取消风格。' : '只写想画的内容即可；点 × 取消内置风格。'}</p>}
+          {chosenStyle && !seedream && <p className="composer-style-hint">{chosenStyle.inputMode === 'reference' ? '上传参考图，发送后查看方案；点 × 取消风格。' : '只写想画的内容即可；点 × 取消内置风格。'}</p>}
           {chosenStyle && prompt.trim().length > 1200 && <p className="composer-style-error" role="status">已有文字已保留。使用风格时最多 1200 字，可缩短内容或移除标签。</p>}
-          <ImageGeometry draft={draft} onChange={editDraft}>{!direct && chosenStyle && initial.features?.styleOptimization && <StyleOptimization compact style={chosenStyle} value={draft.styleOptimization || 'professional'} onChange={styleOptimization => editDraft({ styleOptimization })} disabled={sending} demo={initial.demo} />}<OptionPicker label="生图模型" className="image-model-select" value={draft.imageModel} options={imageOptions.map(item => ({ value: item.id, label: item.label }))} onChange={imageModel => editDraft({ imageModel })} />{!direct && <OptionPicker label="对话模型" className="chat-model-select" value={draft.chatModel} options={chatModels.map(model => ({ value: model, label: model }))} onChange={chatModel => editDraft({ chatModel })} />}</ImageGeometry>
-          <div className="composer-toolbar"><div className="composer-options"><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => { addFiles(event.target.files || []); event.target.value = ''; }} /><button className="tool-button" onClick={() => fileInput.current?.click()} title="添加参考图片，也可将图片拖入输入框" aria-label="添加参考图片" disabled={refs.length >= 4}><Paperclip size={18} /></button>{initial.features?.referenceLibrary && <button type="button" className="tool-button" onClick={openLibrary} aria-label="打开参考图库" title="从姿势和服装库选参考图"><Library size={17}/></button>}<span className="toolbar-divider" /><OptionPicker label="尺寸" className="size-select" value={size} options={SIZE_OPTIONS} onChange={size => editDraft({ size, aspectRatio:'auto', pixelWidth: draft.pixelWidth || '1536', pixelHeight:draft.pixelHeight || '1024' })} /><div className="count-control" title="每次生成张数"><button aria-label="减少张数" onClick={() => editDraft({ count: Math.max(1, count - 1) })} disabled={count <= 1}>−</button><span>{count} 张</span><button aria-label="增加张数" onClick={() => editDraft({ count: Math.min(4, count + 1) })} disabled={count >= 4}>+</button></div><OptionPicker label="分组" className="group-select" value={groupId} options={groups.map(item => ({ value: item.id, label: item.name }))} onChange={groupId => editDraft({ groupId })} /></div><button className="send-button" onClick={submitComposer} disabled={!canSubmit} title={direct ? '直接生成，按中转计费' : chosenStyle ? '发送并查看风格方案' : '发送对话'} aria-label={direct ? '直接生成图片' : chosenStyle ? '发送风格描述' : '发送对话'}>{sending ? <LoaderCircle className="spin" size={19} /> : <Send size={19} />}<span>{direct ? '生成' : '发送'}</span></button></div>
+          <ImageGeometry draft={draft} onChange={editDraft}>{!direct && chosenStyle && initial.features?.styleOptimization && <StyleOptimization compact style={chosenStyle} value={draft.styleOptimization || 'professional'} onChange={styleOptimization => editDraft({ styleOptimization })} disabled={sending} demo={initial.demo} />}<OptionPicker label="生图模型" className="image-model-select" value={draft.imageModel} options={currentOptions.map(item => ({ value: item.id, label: item.label }))} onChange={imageModel => editDraft({ imageModel })} />{!direct && <OptionPicker label="对话模型" className="chat-model-select" value={draft.chatModel} options={chatModels.map(model => ({ value: model, label: model }))} onChange={chatModel => editDraft({ chatModel })} />}</ImageGeometry>
+          <div className="composer-toolbar"><div className="composer-options"><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => { addFiles(event.target.files || []); event.target.value = ''; }} /><button className="tool-button" onClick={() => fileInput.current?.click()} title="添加参考图片，也可将图片拖入输入框" aria-label="添加参考图片" disabled={seedream || refs.length >= 4}><Paperclip size={18} /></button>{!seedream && initial.features?.referenceLibrary && <button type="button" className="tool-button" onClick={openLibrary} aria-label="打开参考图库" title="从姿势和服装库选参考图"><Library size={17}/></button>}<span className="toolbar-divider" /><OptionPicker label="尺寸" className="size-select" value={size} options={seedream ? SIZE_OPTIONS.filter(item => SEEDREAM_SIZES.includes(item.value)) : SIZE_OPTIONS} onChange={size => editDraft({ size, aspectRatio:'auto', pixelWidth: draft.pixelWidth || '1536', pixelHeight:draft.pixelHeight || '1024' })} /><div className="count-control" title="每次生成张数"><button aria-label="减少张数" onClick={() => editDraft({ count: Math.max(1, count - 1) })} disabled={count <= 1}>−</button><span>{count} 张</span><button aria-label="增加张数" onClick={() => editDraft({ count: Math.min(4, count + 1) })} disabled={seedream || count >= 4}>+</button></div><OptionPicker label="分组" className="group-select" value={groupId} options={groups.map(item => ({ value: item.id, label: item.name }))} onChange={groupId => editDraft({ groupId })} /></div><button className="send-button" onClick={submitComposer} disabled={!canSubmit} title={direct ? '直接生成，按中转计费' : chosenStyle ? '发送并查看风格方案' : '发送对话'} aria-label={direct ? '直接生成图片' : chosenStyle ? '发送风格描述' : '发送对话'}>{sending ? <LoaderCircle className="spin" size={19} /> : <Send size={19} />}<span>{direct ? '生成' : '发送'}</span></button></div>
         </div>
         <div className="composer-bottom"><span className="composer-hint">Enter 发送 · Shift + Enter 换行</span><span>{direct ? '直出不调用对话模型 · 点击生成即提交生图' : '对话与生图均按中转计费 · 生图需确认'}</span></div>
       </section>

@@ -1,5 +1,5 @@
 import { normalizeImageBackground } from '../shared/image-background.mjs';
-import { IMAGE_MODEL_OPTIONS, isRetiredImageModel, normalizeImageModelId } from '../shared/image-models.mjs';
+import { SEEDREAM_MODEL, SEEDREAM_SIZES, IMAGE_MODEL_OPTIONS, isRetiredImageModel, normalizeImageModelId } from '../shared/image-models.mjs';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { resolveImageRequestGeometry } from './image-request-geometry.mjs';
@@ -167,6 +167,13 @@ export function sniffMime(bytes) {
   throw new GatewayError('只支持 PNG、JPEG 和 WebP 图片。', 400);
 }
 
+export function validateSeedreamRequest({ size, count, references = [], aspectRatio = 'auto', pixelSize, background = 'auto', useContext, contextParentId }) {
+  if (!SEEDREAM_SIZES.includes(size) || count !== 1 || !['auto', '1:1'].includes(aspectRatio) || pixelSize != null ||
+      !Array.isArray(references) || references.length || background !== 'auto' || useContext || contextParentId != null) {
+    throw new GatewayError('Seedream 5.5 仅支持单张 1K 或 2K 正方形文生图，不能使用参考图、上下文或透明背景。', 400, false, 'seedream_input_invalid');
+  }
+}
+
 export function createGateway(baseUrl, model, demo = false, options = {}) {
   model = normalizeImageModelId(model);
   const base = new URL(baseUrl);
@@ -298,6 +305,7 @@ export function createGateway(baseUrl, model, demo = false, options = {}) {
     async generate(key, { prompt, size, count, references, aspectRatio = 'auto', model: selectedModel = model, pixelSize, background = 'auto' }) {
       if (isRetiredImageModel(selectedModel)) throw new GatewayError('Images 2.5 已下线，请重新选择生图模型。', 400, false, 'image_model_retired');
       const requestModel = selectedModel;
+      if (requestModel === SEEDREAM_MODEL) validateSeedreamRequest({ size, count, references, aspectRatio, pixelSize, background });
       background = normalizeImageBackground(background);
       const { requestSize } = resolveImageRequestGeometry({ size, aspectRatio, pixelSize, references });
       if (demo) {
@@ -309,7 +317,7 @@ export function createGateway(baseUrl, model, demo = false, options = {}) {
       const route = references.length ? '/v1/images/edits' : '/v1/images/generations';
       let body, headers = { authorization: `Bearer ${key}` };
       // Native GPT Image 2.6 returns b64_json without the legacy response_format request field.
-      const useResponseFormat = !IMAGE_MODEL_OPTIONS.some(item => item.id === requestModel);
+      const useResponseFormat = requestModel !== SEEDREAM_MODEL && !IMAGE_MODEL_OPTIONS.some(item => item.id === requestModel);
       if (references.length) {
         body = new FormData();
         body.set('model', requestModel);

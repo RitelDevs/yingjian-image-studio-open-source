@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, ArrowUpRight, ImagePlus, Layers3, LoaderCircle, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { STYLE_CATALOG } from '../shared/style-catalog.mjs';
 import { getStyleExample } from '../shared/style-examples.mjs';
+import { SEEDREAM_MODEL } from '../shared/image-models.mjs';
 import { SIZE_OPTIONS, draftPixelSize, draftAspectRatio, resolveImageGeometry } from '../shared/image-geometry.mjs';
 import ImageGeometry from './ImageGeometry.jsx';
 import OptionPicker from './OptionPicker.jsx';
@@ -183,6 +184,7 @@ export default function StyleMarket({ demo = false, optimizationAvailable = fals
   const settings = selected ? settingsByStyle[selected.id] || { ...selected.defaultSettings, background: draft.background || 'auto', ratioWidth: '16', ratioHeight: '9', pixelWidth:'1536', pixelHeight:'1024', groupId: draft.groupId, styleOptimization: 'professional' } : null;
   let geometry, geometryError = '';
   if (settings) { try { geometry = resolveImageGeometry(settings.size, draftAspectRatio(settings), draftPixelSize(settings)); } catch (issue) { geometryError = issue.message; } }
+  const seedream = draft.imageModel === SEEDREAM_MODEL;
   const hasGroup = settings && groups.some(group => String(group.id) === String(settings.groupId));
   const invalidLength = (!referenceOnly && subject.trim().length > 1200) || (selected?.supportsTitle && title.length > 80);
 
@@ -227,15 +229,20 @@ export default function StyleMarket({ demo = false, optimizationAvailable = fals
       {!selected && busy && <p className="style-inline-notice" role="status"><LoaderCircle size={16} className="spin" />正在整理方案，完成后可在当前创作中查看。</p>}
       {!selected && error && error !== notice && <p className="style-form-error" role="alert">{error}</p>}
       {visible.length ? <div className="style-card-grid">{visible.map(style => <article className="style-card" key={style.id} data-style-id={style.id}>
-        <button type="button" className="style-card-select" aria-label={`使用${style.name}`} disabled={busy} onClick={() => onChooseStyle(style)}>
+        <button type="button" className="style-card-select" aria-label={`使用${style.name}`} disabled={busy || (seedream && style.inputMode === 'reference')} onClick={() => onChooseStyle(style)}>
         <div className="style-card-cover"><StyleArtwork style={style} /><span className="style-card-mode">{style.inputMode === 'reference' ? '带参考图' : '不带参考图'}</span><span className="style-card-open" aria-hidden="true"><ArrowUpRight size={20} /></span></div>
         <div className="style-card-info"><h2>{style.name}</h2><p>{style.description}</p><div><span>{style.tags.slice(0, 2).join(' · ')}</span><span>{style.defaultSettings.aspectRatio}</span></div></div>
         </button><button type="button" className="style-card-details" aria-label={`查看${style.name}例图与设置`} onClick={() => chooseStyle(style.id)}>例图与设置 <ArrowUpRight size={12} /></button>
       </article>)}</div> : <div className="style-empty"><Search size={28} /><h2>没有找到匹配的风格</h2><p>试试“海报”“摄影”，或清除筛选看看全部风格。</p><button type="button" onClick={() => { setQuery(''); setCategory('全部'); setPackageMode('all'); }}>查看全部风格</button></div>}
-      <p className="style-market-footnote"><SlidersHorizontal size={14} /> 点击卡片回到会话，在输入区随时移除风格标签。发送后先看方案，确认后才生成。</p>
+      <p className="style-market-footnote"><SlidersHorizontal size={14} /> {seedream ? '选择文字风格后回到输入区，点击生成直接出图。参考图风格需切换分组。' : '点击卡片回到会话，在输入区随时移除风格标签。发送后先看方案，确认后才生成。'}</p>
     </div>
     {selected && <StyleDialog style={selected} onClose={closeDetails}>
-      <form className="style-form" onSubmit={prepare} noValidate>
+      {seedream ? <div className="style-form">
+        <div className="style-form-heading"><h3>Seedream 5.5</h3>
+          <p>{referenceOnly ? '此风格需要参考图，请切换到支持参考图的分组。' : '返回输入区填写描述，点击生成后直接出图。'}</p>
+        </div>
+        {!referenceOnly && <button type="button" className="style-prepare-button" onClick={() => onChooseStyle(selected)}>使用此风格</button>}
+      </div> : <form className="style-form" onSubmit={prepare} noValidate>
         <div className="style-form-heading"><span className="style-eyebrow">把风格变成你的作品</span><h3>{referenceOnly ? '上传图片，直接套用' : '你想画什么？'}</h3><p>{referenceOnly ? '无需填写提示词，保留原图主体并应用所选效果。' : '简单描述内容，我们会补齐这套风格的视觉要求。'}</p></div>
         <div className="style-form-scroll">
           <fieldset disabled={busy} className="style-form-fields">
@@ -267,7 +274,7 @@ export default function StyleMarket({ demo = false, optimizationAvailable = fals
           {!hasGroup && <p className="style-form-error" role="alert">当前没有选中可用的生图分组，请选择分组或联系管理员开通。</p>}
           {error && <p className="style-form-error" role="alert">{error}</p>}
           <p>{busy ? '正在整理方案，可以关闭窗口稍后在创作记录中查看。' : blocked ? '当前创作正在处理，请稍候。' : missingReference ? '请先上传参考图，无需填写提示词。' : '先查看完整方案，确认后才生图并按中转计费。'}</p><button type="submit" className="style-prepare-button" disabled={busy || blocked || (!referenceOnly && !subject.trim()) || missingReference || invalidLength || !hasGroup || Boolean(geometryError)}>{busy ? <LoaderCircle size={18} className="spin" /> : <Sparkles size={18} />}<span>{busy ? '正在准备方案…' : '查看生成方案'}</span>{!busy && <ArrowRight size={17} />}</button></footer>
-      </form>
+      </form>}
     </StyleDialog>}
   </main>;
 }

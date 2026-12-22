@@ -22,6 +22,8 @@ Ritel.SI Visora是可自行部署的图片创作网站：在同一处完成想�
 
 服务端未指定模型时使用 `IMAGE_MODEL`，默认 Flare。部署时同步设置 `IMAGE_MODELS`，实际权限和价格取决于所选分组。如果渠道维护或无可用线路，页面会提示原因，系统不会自动切换模型或重试。
 
+如需启用 **Seedream 5.5**，在服务端将 `SEEDREAM_GROUP_ID` 设为对应的专用生图分组 ID。留空时关闭。登录后，只有能访问该分组的用户切换到该组时才会看到 Seedream。支持单张 1K 或 2K 正方形直出文生图。普通分组保留原有 GPT 选项。[接入与限制](docs/API_AND_ACCOUNTS.md#seedream-55)
+
 对话模型可选 `gpt-6-luna`、`gpt-6.1-sol` 和 `gpt-6.2-sol`，默认 `gpt-6-luna`。
 
 当前工作台输出仍为静态图片，尚未接入 2.6 的 GIF 输出参数和动画保存流程。

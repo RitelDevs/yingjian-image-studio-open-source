@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { draftAspectRatio, draftPixelSize, resolveImageGeometry } from '../shared/image-geometry.mjs';
-import { DEFAULT_IMAGE_MODEL, normalizeImageModelId } from '../shared/image-models.mjs';
+import { DEFAULT_IMAGE_MODEL, SEEDREAM_MODEL, SEEDREAM_SIZES, normalizeImageModelId } from '../shared/image-models.mjs';
 import { selectReferenceFiles } from './reference-files.js';
 import { STYLE_CATALOG } from '../shared/style-catalog.mjs';
 
@@ -8,7 +8,13 @@ const emptyKey = 'new';
 const pending = item => ['queued', 'running'].includes(item.status);
 const settled = item => !pending(item);
 
-export function useConversations({ call, userId, defaultGroupId, defaultChatModel = 'gpt-6-luna', chatModels = [defaultChatModel], defaultImageModel = DEFAULT_IMAGE_MODEL, imageModels = [defaultImageModel], fileToDataUrl }) {
+function seedreamSettings(groupId, size) {
+  return { groupId, imageModel: SEEDREAM_MODEL, generationMode: 'direct', count: 1,
+    size: SEEDREAM_SIZES.includes(size) ? size : '2K', aspectRatio: '1:1', background: 'auto',
+    contextParentId: undefined, useContext: false };
+}
+
+export function useConversations({ call, userId, defaultGroupId, seedreamGroupId, defaultChatModel = 'gpt-6-luna', chatModels = [defaultChatModel], defaultImageModel = DEFAULT_IMAGE_MODEL, imageModels = [defaultImageModel], fileToDataUrl }) {
   const storageKey = `studio-active-thread:${userId}`;
   const revocationKey = `studio-style-revocations:${userId}`;
   const pendingStyleRevocations = useRef(null);
@@ -23,7 +29,12 @@ export function useConversations({ call, userId, defaultGroupId, defaultChatMode
       const selected = saved.selectedStyle;
       if (selected && (!STYLE_CATALOG.some(style => style.id === selected.id && style.version === selected.version) || !/^[a-f0-9-]{36}$/i.test(selected.selectionId))) return { selectedStyle: null, styleTouched: true, useContext: false };
       const savedImageModel = normalizeImageModelId(saved.imageModel);
-      return { background: ['auto','transparent','opaque'].includes(saved.background) ? saved.background : 'auto', generationMode: saved.generationMode === 'direct' ? 'direct' : 'chat', size: ['1K','2K','4K','A2','A3','A4','custom'].includes(saved.size) ? saved.size : '2K', pixelWidth: typeof saved.pixelWidth === 'string' ? saved.pixelWidth : '1536', pixelHeight: typeof saved.pixelHeight === 'string' ? saved.pixelHeight : '1024', aspectRatio: typeof saved.aspectRatio === 'string' ? saved.aspectRatio : 'auto', ratioWidth: typeof saved.ratioWidth === 'string' ? saved.ratioWidth : '16', ratioHeight: typeof saved.ratioHeight === 'string' ? saved.ratioHeight : '9', imageModel: imageModels.includes(savedImageModel) ? savedImageModel : defaultImageModel, chatModel: chatModels.includes(saved.chatModel) ? saved.chatModel : defaultChatModel, selectedStyle: selected || null, styleTouched: saved.styleTouched === true, styleTitle: typeof saved.styleTitle === 'string' ? saved.styleTitle : '', styleOptimization: saved.styleOptimization === 'template' ? 'template' : 'professional', ...(saved.useContext === false ? { useContext: false } : {}) };
+      const unavailable = savedImageModel === SEEDREAM_MODEL && (!seedreamGroupId || saved.groupId !== seedreamGroupId);
+      const seedream = seedreamGroupId && (defaultGroupId === seedreamGroupId ||
+        (saved.groupId === seedreamGroupId && savedImageModel === SEEDREAM_MODEL));
+      return { background: ['auto','transparent','opaque'].includes(saved.background) ? saved.background : 'auto', generationMode: saved.generationMode === 'direct' ? 'direct' : 'chat', size: ['1K','2K','4K','A2','A3','A4','custom'].includes(saved.size) ? saved.size : '2K', pixelWidth: typeof saved.pixelWidth === 'string' ? saved.pixelWidth : '1536', pixelHeight: typeof saved.pixelHeight === 'string' ? saved.pixelHeight : '1024', aspectRatio: typeof saved.aspectRatio === 'string' ? saved.aspectRatio : 'auto', ratioWidth: typeof saved.ratioWidth === 'string' ? saved.ratioWidth : '16', ratioHeight: typeof saved.ratioHeight === 'string' ? saved.ratioHeight : '9', imageModel: imageModels.includes(savedImageModel) ? savedImageModel : defaultImageModel, chatModel: chatModels.includes(saved.chatModel) ? saved.chatModel : defaultChatModel, selectedStyle: selected || null, styleTouched: saved.styleTouched === true, styleTitle: typeof saved.styleTitle === 'string' ? saved.styleTitle : '', styleOptimization: saved.styleOptimization === 'template' ? 'template' : 'professional', ...(saved.useContext === false ? { useContext: false } : {}),
+        ...(seedream ? seedreamSettings(seedreamGroupId, saved.size) : {}),
+        ...(unavailable ? { groupId: null, generationMode: 'chat', imageModel: defaultImageModel } : {}) };
     } catch { return {}; }
   }
   const [activeId, setActiveId] = useState(() => {
@@ -48,16 +59,16 @@ export function useConversations({ call, userId, defaultGroupId, defaultChatMode
     const key = id || emptyKey;
     if (!cache.current[key]) cache.current[key] = {
       messages: null, loading: false, error: '', notice: '', sending: false,
-      draft: { prompt: '', refs: [], background: 'auto', generationMode: 'chat', pixelWidth: '1536', pixelHeight: '1024', chatModel: defaultChatModel, imageModel: defaultImageModel, size: '2K', aspectRatio: 'auto', ratioWidth: '16', ratioHeight: '9', count: 1, groupId: defaultGroupId, useContext: true, contextParentId: undefined, requestId: crypto.randomUUID(), selectedStyle: null, styleTouched: false, styleTitle: '', styleOptimization: 'professional', ...restoreStyleDraft(id) }
+      draft: { prompt: '', refs: [], background: 'auto', generationMode: 'chat', pixelWidth: '1536', pixelHeight: '1024', chatModel: defaultChatModel, imageModel: defaultImageModel, size: '2K', aspectRatio: 'auto', ratioWidth: '16', ratioHeight: '9', count: 1, groupId: defaultGroupId, useContext: true, contextParentId: undefined, requestId: crypto.randomUUID(), selectedStyle: null, styleTouched: false, styleTitle: '', styleOptimization: 'professional', ...(seedreamGroupId && defaultGroupId === seedreamGroupId ? seedreamSettings(seedreamGroupId) : {}), ...restoreStyleDraft(id) }
     };
     return cache.current[key];
-  }, [defaultGroupId, defaultChatModel, chatModels, defaultImageModel, imageModels, storageKey]);
+  }, [defaultGroupId, seedreamGroupId, defaultChatModel, chatModels, defaultImageModel, imageModels, storageKey]);
   const patch = useCallback((id, values) => {
     const key = id || emptyKey;
     cache.current = { ...cache.current, [key]: { ...get(id), ...values } };
     if (values.draft) {
-      const { selectedStyle, styleTouched, styleTitle, styleOptimization, useContext, chatModel, imageModel, background, generationMode, size, aspectRatio, pixelWidth, pixelHeight, ratioWidth, ratioHeight } = values.draft;
-      try { sessionStorage.setItem(`${storageKey}:style:${key}`, JSON.stringify({ selectedStyle, styleTouched, styleTitle, styleOptimization, useContext, chatModel, imageModel, background, generationMode, size, aspectRatio, pixelWidth, pixelHeight, ratioWidth, ratioHeight })); } catch {}
+      const { selectedStyle, styleTouched, styleTitle, styleOptimization, useContext, groupId, chatModel, imageModel, background, generationMode, size, aspectRatio, pixelWidth, pixelHeight, ratioWidth, ratioHeight } = values.draft;
+      try { sessionStorage.setItem(`${storageKey}:style:${key}`, JSON.stringify({ selectedStyle, styleTouched, styleTitle, styleOptimization, useContext, groupId, chatModel, imageModel, background, generationMode, size, aspectRatio, pixelWidth, pixelHeight, ratioWidth, ratioHeight })); } catch {}
     }
     if (live.current) setEntries(cache.current);
   }, [get, storageKey]);
@@ -132,8 +143,19 @@ export function useConversations({ call, userId, defaultGroupId, defaultChatMode
 
   const editDraft = useCallback(values => {
     const id = active.current, previous = get(id).draft;
-    patch(id, { draft: { ...previous, ...values, requestId: crypto.randomUUID() } });
-  }, [get, patch]);
+    const next = { ...previous, ...values, requestId: crypto.randomUUID() };
+    if (seedreamGroupId && next.groupId === seedreamGroupId) {
+      if (previous.imageModel !== SEEDREAM_MODEL) {
+        const { imageModel, generationMode, size, aspectRatio, background, count, useContext } = previous;
+        next.standardSettings = { imageModel, generationMode, size, aspectRatio, background, count, useContext };
+      }
+      Object.assign(next, seedreamSettings(seedreamGroupId, next.size));
+    } else if (previous.imageModel === SEEDREAM_MODEL && Object.hasOwn(values, 'groupId')) {
+      Object.assign(next, { imageModel: defaultImageModel, generationMode: 'chat', aspectRatio: 'auto', useContext: true },
+        previous.standardSettings, values, { standardSettings: undefined });
+    }
+    patch(id, { draft: next });
+  }, [get, patch, seedreamGroupId, defaultImageModel]);
   const setNotice = useCallback(notice => patch(active.current, { notice }), [patch]);
   const create = useCallback(async () => {
     if (creation.current) return creation.current;

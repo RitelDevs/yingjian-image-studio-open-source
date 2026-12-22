@@ -1,5 +1,6 @@
 import { ArrowLeftRight, SquareDashed, SlidersHorizontal } from 'lucide-react';
 import { ASPECT_RATIOS, PAPER_SIZES, draftPixelSize, draftAspectRatio, resolveImageGeometry } from '../shared/image-geometry.mjs';
+import { SEEDREAM_MODEL } from '../shared/image-models.mjs';
 import OptionPicker from './OptionPicker.jsx';
 import { IMAGE_BACKGROUNDS, resolveImageBackground } from '../shared/image-background.mjs';
 
@@ -16,6 +17,12 @@ export default function ImageGeometry({ draft, onChange, children }) {
   let geometry, error;
   try { geometry = resolveImageGeometry(draft.size, draftAspectRatio(draft), draftPixelSize(draft)); }
   catch (issue) { error = issue.message; }
+  if (draft.imageModel === SEEDREAM_MODEL) {
+    return <div className="geometry-controls"><div className="geometry-fields">
+      {children}
+      <div className="geometry-preview">正方形 · {geometry.width} × {geometry.height}</div>
+    </div></div>;
+  }
   const paper = Boolean(PAPER_SIZES[draft.size]), pixels = draft.size === 'custom';
   const custom = !paper && !pixels && draft.aspectRatio === 'custom';
   const detected = (draft.background || 'auto') === 'auto' && resolveImageBackground('auto', draft.prompt) === 'transparent';

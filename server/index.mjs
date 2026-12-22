@@ -1,5 +1,5 @@
 import { createImageModelSelection } from './image-models.mjs';
-import { DEFAULT_IMAGE_MODEL } from '../shared/image-models.mjs';
+import { DEFAULT_IMAGE_MODEL, SEEDREAM_MODEL } from '../shared/image-models.mjs';
 import { createChatModelSelection } from './chat-models.mjs';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +8,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBilling } from './billing.mjs';
 import { createStore } from './store.mjs';
-import { createGateway, GatewayError, sniffMime } from './gateway.mjs';
+import { validateSeedreamRequest, createGateway, GatewayError, sniffMime } from './gateway.mjs';
 import { createQueue } from './queue.mjs';
 import { createKeyProvider } from './editor/keys.mjs';
 import { createEditorService } from './editor/service.mjs';
@@ -89,7 +89,8 @@ function buildApplication(options, sub2apiAccount) {
   const chatModel = options.chatModel || process.env.CHAT_MODEL || 'gpt-6-luna';
   const chatSelection = createChatModelSelection(chatModel, options.chatModels ?? (process.env.CHAT_MODELS ? process.env.CHAT_MODELS.split(',').map(value => value.trim()).filter(Boolean) : undefined));
   const chatModels = chatSelection.models;
-  const imageSelection = createImageModelSelection(gateway.model, options.imageModels ?? (process.env.IMAGE_MODELS ? process.env.IMAGE_MODELS.split(',').map(value => value.trim()).filter(Boolean) : undefined));
+  const imageSelection = createImageModelSelection(gateway.model, options.imageModels ?? (process.env.IMAGE_MODELS ? process.env.IMAGE_MODELS.split(',').map(value => value.trim()).filter(Boolean) : undefined),
+    options.seedreamGroupId ?? process.env.SEEDREAM_GROUP_ID);
   const imageModels = imageSelection.models;
   const publicOrigin = options.publicOrigin ?? process.env.PUBLIC_ORIGIN ?? sub2apiAccount?.origin ?? '';
   const configuredOrigins = options.publicOrigins ?? (process.env.PUBLIC_ORIGINS ? process.env.PUBLIC_ORIGINS.split(',').map(value => value.trim()).filter(Boolean) : sub2apiAccount ? (sub2apiAccount.origins ?? [sub2apiAccount.origin]) : null);
@@ -112,8 +113,17 @@ function buildApplication(options, sub2apiAccount) {
   const sso = sub2apiAccount ? { sourcesFor: () => [], handle: async () => false } : createSSO({ enabled: !demo && !integration && (options.ssoEnabled ?? process.env.SSO_ENABLED === '1'), publicOrigin, publicOrigins, requestPublicOrigin, store, gateway, sources: options.ssoSources ?? (process.env.SSO_SOURCES ? JSON.parse(process.env.SSO_SOURCES) : undefined) });
   const authorizeSession = sub2apiAccount ? (hash, userId) => sub2apiAccount.authorizeSession(store, hash, userId) : undefined;
   const ensureKey = createKeyProvider(store, gateway, { authorizeSession });
-  const queue = createQueue(store, gateway, Math.max(1, Math.min(10, Math.floor(Number(options.concurrency ?? process.env.JOB_CONCURRENCY) || 2))), ensureKey, { authorizeSession });
-  const editor = createEditorService({ store, gateway, queue, ensureKey, chatModel, groupList, authorizeSession });
+  const queue = createQueue(store, gateway, Math.max(1, Math.min(10, Math.floor(Number(options.concurrency ?? process.env.JOB_CONCURRENCY) || 2))), ensureKey, {
+    authorizeSession,
+    async checkImageGroup(session, groupId, model) {
+      if (model !== SEEDREAM_MODEL) return;
+      const groups = groupList(await gateway.groups(session.accessToken, session.context));
+      if (!imageSelection.isDedicated(groupId) || !groups.some(group => group.id === groupId)) {
+        throw new GatewayError('当前账号已无法使用 Seedream 分组，任务未提交。', 403, false, 'seedream_group_unavailable');
+      }
+    }
+  });
+  const editor = createEditorService({ store, gateway, queue, ensureKey, chatModel, groupList: response => groupList(response).filter(group => !imageSelection.isDedicated(group.id)), authorizeSession });
   const cleanupTimer = setInterval(() => { store.cleanup(); editor.cleanup(); }, 60 * 60_000);
   cleanupTimer.unref();
   store.cleanup();
@@ -269,7 +279,7 @@ function buildApplication(options, sub2apiAccount) {
       if (!user || user.id !== session.user_id || user.status === 'disabled') throw new GatewayError('账号不可用。', 403);
       checkTestAccount(user);
       store.updateSession(session, { user });
-      const groups = groupList(await gateway.groups(session.accessToken, session.context));
+      const groups = groupList(await gateway.groups(session.accessToken, session.context)).map(imageSelection.describeGroup);
       return send(res, 200, { user: { id: user.id, username: user.username, email: user.email, balance: user.balance }, isAdmin: !demo && !integration && user.status === 'active' && user.role === 'admin', groups, model: imageSelection.defaultModel, imageModels, chatModel, chatModels, demo, integration, features: { styleOptimization: true, ...(referenceLibrary ? { referenceLibrary:true } : {}) }, ...(sub2apiAccount ? { accountMode: 'sub2api', accountOrigin: sub2apiAccount.issuer, accountSecurityURL: sub2apiAccount.issuer + '/account/#security' } : {}) });
     }
     if (path === '/api/threads' && req.method === 'GET') return send(res, 200, { threads: store.threads(session.user_id) });
@@ -313,7 +323,7 @@ function buildApplication(options, sub2apiAccount) {
       const input = await parseJson(req);
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new GatewayError('风格方案内容无效。', 400);
       const selectedChatModel = chatSelection.select(input.chatModel);
-      const selectedImageModel = imageSelection.select(input.imageModel);
+      const selectedImageModel = imageSelection.select(input.imageModel, Number(input.groupId));
       let optimizationMode;
       try { optimizationMode = normalizeStyleOptimization(input.styleOptimization); }
       catch (error) { throw new GatewayError(error.message, 400); }
@@ -426,7 +436,7 @@ function buildApplication(options, sub2apiAccount) {
       const { size, count, aspectRatio, groupId, pixelSize } = plan.proposal.settings;
       const background = imageBackground(plan.proposal.settings.background);
       if (Object.hasOwn(input, 'background') && input.background !== background) throw new GatewayError('方案的背景设置已锁定，请重新整理方案后再切换。', 409, false, 'background_locked');
-      const selectedImageModel = imageSelection.stored(plan.proposal.settings.imageModel);
+      const selectedImageModel = imageSelection.stored(plan.proposal.settings.imageModel, groupId);
       try { resolveImageGeometry(size, aspectRatio, pixelSize); } catch(error) { throw new GatewayError(error.message,400); }
       if (Object.hasOwn(input, 'imageModel') && input.imageModel !== selectedImageModel) throw new GatewayError('方案的生图模型已锁定，请重新整理方案后再切换。', 409, false, 'image_model_locked');
       if (!groups.some(item => item.id === groupId)) throw new GatewayError('当前账号不能使用该方案的生图分组，请重新选择分组并整理方案。', 403);
@@ -461,7 +471,8 @@ function buildApplication(options, sub2apiAccount) {
       if (!thread) throw new GatewayError('请选择创作记录。', 404);
       if (input.useContext != null && typeof input.useContext !== 'boolean') throw new GatewayError('上下文设置无效。', 400);
       const selectedChatModel = chat ? chatSelection.select(input.chatModel) : null;
-      const selectedImageModel = imageSelection.select(input.imageModel);
+      const groupId = Number(input.groupId);
+      const selectedImageModel = imageSelection.select(input.imageModel, groupId, !chat);
       const background = resolveImageBackground(imageBackground(input.background), input.prompt);
       const context = { enabled: chat ? input.useContext !== false : input.useContext === true, imageModel: selectedImageModel, ...(background !== 'auto' ? { background } : {}) };
       if (context.enabled && Object.hasOwn(input, 'contextParentId')) {
@@ -474,7 +485,10 @@ function buildApplication(options, sub2apiAccount) {
         context.parentId = input.contextParentId;
       }
       let prompt = String(input.prompt || '').trim();
-      const count = Number(input.count || 1), groupId = Number(input.groupId), size = String(input.size || '2K');
+      const count = Number(input.count ?? 1), size = String(input.size ?? '2K');
+      if (selectedImageModel === SEEDREAM_MODEL) {
+        validateSeedreamRequest({ ...input, size, count, background });
+      }
       if (!prompt || prompt.length > 4000) throw new GatewayError('提示词长度应在 1 到 4000 字之间。', 400);
       if (!Number.isInteger(count) || count < 1 || count > 4) throw new GatewayError('图片数量或尺寸无效。', 400);
       let geometry;

@@ -15,6 +15,7 @@
 | `GATEWAY_BASE_URL` | Sub2API 根地址；账号 API 和 `/v1` 推理都经此适配器 |
 | `IMAGE_MODEL` | 请求省略生图模型时的默认值，默认为 `gpt-image-2.6-flare` |
 | `IMAGE_MODELS` | 逗号分隔的站点生图模型列表，默认提供 Flare 和 Sunburst |
+| `SEEDREAM_GROUP_ID` | 可选的 Seedream 5.5 专用分组 ID，正整数，留空关闭 |
 | `CHAT_MODEL` | 对话/编辑/专业优化模型别名，默认 `gpt-6-luna` |
 | `PUBLIC_ORIGINS` | 可选，逗号分隔的本站可信 HTTPS 域名；配置后按 Host 严格匹配 |
 | `PUBLIC_ORIGIN` | 本站准确 HTTPS Origin，用于安全 Cookie 和来源校验 |
@@ -135,6 +136,15 @@ Turnstile 配置仍取自 Sub2API；本站转交单次验证证明，并区分�
 `/api/chat`、`/api/style-plans`、`/api/jobs` 接受 `imageModel`。省略时使用服务端默认值，显式传入已下线的 2.5 型号会返回 400。对话仍使用 `chatModel`。生图模型保存在 `settings.imageModel`，确认后写入 `job.model`。队列和网关按记录发送，失败不自动切换或重试。
 
 确认请求不能替换已锁定的模型。旧版 2.5 方案和早期未记录型号的待确认方案返回 409，需要重新整理。已确认方案的重复请求仍返回原有任务，不会再次生图。
+
+### Seedream 5.5
+
+将 `SEEDREAM_GROUP_ID` 设为上游已启用、允许生图并且能调度 `seedream-5.5` 的专用分组 ID。每个实例按自己的分组配置。不要把 Seedream 填入全局 `IMAGE_MODEL` 或 `IMAGE_MODELS`。分组名称仅用于展示。
+
+- 匿名 `/api/config` 只列普通模型。登录后读取 `/api/me`，专用分组的 `groups[].imageModels` 仅含 Seedream 5.5，其他分组沿用顶层 `imageModels`。提交和排队执行时都要核对该账号的分组权限。
+- 选中专用组后，输入区切到直出模式。`POST /api/jobs` 必须显式指定 `imageModel: "seedream-5.5"`、专用 `groupId` 和现有的会话、请求编号及描述。仅支持 `1K` 或 `2K`、单张、正方形，背景保持自动。切回普通分组后可继续使用 GPT。
+- 上游走 `/v1/images/generations`，发送原模型名、提示词、`n=1` 和 `1024x1024` 或 `2048x2048`。省略 `response_format`，复用已有的 Base64 与安全 HTTPS 图片保存流程。未启用参考图、透明背景、上下文、对话、方案确认或编辑对话。未知结果不自动重试或切换模型。
+- 本地验证可执行 `node --test tests/seedream.test.mjs`。构建发布首页后运行 `node scripts/check-seedream.mjs`，使用本地模拟上游验证桌面、移动端和分组切换。
 
 ## 充值与用量管理（1.6.5）
 
